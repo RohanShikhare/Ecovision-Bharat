@@ -1,8 +1,120 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  ArrowRight,
+  Award,
+  Bell,
+  Camera,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  FilePlus2,
+  MapPin,
+  ShieldCheck,
+  TrendingDown,
+  TrendingUp,
+  Trophy,
+  User,
+  Wrench,
+} from 'lucide-react';
+import { AppShell } from '../components/AppShell';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  InfoRow,
+  PageHeader,
+  ScoreRing,
+  SegmentedTabs,
+  Skeleton,
+  StatCard,
+} from '../components/ui';
 import { authService } from '../services/authService';
 import { reportService } from '../services/reportService';
-import { AppShell } from '../components/AppShell';
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: '01',
+    title: 'Report Waste',
+    description: 'Take a photo and submit details about waste you see',
+    icon: Camera,
+  },
+  {
+    step: '02',
+    title: 'Submit Location',
+    description: 'Mark the exact location using GPS or manual address',
+    icon: MapPin,
+  },
+  {
+    step: '03',
+    title: 'Track Progress',
+    description: 'Monitor verification and action taken on your report',
+    icon: Clock,
+  },
+  {
+    step: '04',
+    title: 'Earn Credits',
+    description: 'Get rewarded with points for your contribution',
+    icon: Award,
+  },
+];
+
+const NOTIFICATION_ICON_MAP = {
+  resolved: CheckCircle2,
+  worker_update: Wrench,
+  status_update: ShieldCheck,
+  assignment: Wrench,
+};
+
+function formatRelativeTime(isoDate) {
+  if (!isoDate) return null;
+  const timestamp = new Date(isoDate).getTime();
+  if (Number.isNaN(timestamp)) return null;
+  const diffSeconds = Math.floor((Date.now() - timestamp) / 1000);
+  if (diffSeconds < 60) return 'Just now';
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays}d ago`;
+  return new Date(isoDate).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function CitizenDashboardSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-6 border-b border-edge">
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <Skeleton className="h-11 w-36" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-36 w-full" />
+      </div>
+      <Skeleton className="h-48 w-full" />
+    </div>
+  );
+}
 
 export function CitizenDashboard() {
   const [user, setUser] = useState(null);
@@ -24,21 +136,31 @@ export function CitizenDashboard() {
     },
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [notifications, setNotifications] = useState([]);
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const formatScore = (value) => `${Number(value || 0).toFixed(1)}/100`;
+  const rawTab = searchParams.get('tab');
+  const activeTab = rawTab === 'score' || rawTab === 'profile' ? rawTab : 'overview';
+
+  const handleTabChange = (nextTab) => {
+    if (nextTab === 'overview') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab: nextTab });
+    }
+  };
 
   useEffect(() => {
     const loadData = async () => {
       try {
         setLoading(true);
-        
-        // Fetch user info
+        setError('');
+
         const storedUser = authService.getStoredUser();
         setUser(storedUser);
 
-        // Fetch statistics
         const statsData = await reportService.getUserStats();
         setStats({
           totalReports: statsData.totalReports || 0,
@@ -60,8 +182,9 @@ export function CitizenDashboard() {
 
         const latestNotifications = await reportService.getNotifications();
         setNotifications(latestNotifications.slice(0, 5));
-      } catch (error) {
-        console.error('Error loading dashboard:', error);
+      } catch (err) {
+        console.error('Error loading dashboard:', err);
+        setError(err?.error || 'Unable to load your dashboard metrics right now.');
       } finally {
         setLoading(false);
       }
@@ -70,166 +193,367 @@ export function CitizenDashboard() {
     loadData();
   }, []);
 
-  if (loading) {
-    return (
-      <AppShell>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <div className="text-center">
-            <svg className="animate-spin h-12 w-12 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <p className="text-dark-600 font-medium">Loading dashboard...</p>
+  const displayName = user?.full_name || user?.name || 'Citizen';
+  const firstName = displayName.trim().split(/\s+/)[0] || 'Citizen';
+  const netImpact = stats.pointsFromResolved - stats.pointsLostFromRejected;
+
+  const tabItems = [
+    { value: 'overview', label: 'Overview' },
+    { value: 'score', label: 'Score & Badge' },
+    { value: 'profile', label: 'Profile' },
+  ];
+
+  const renderScoringRules = () => (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <CardTitle>Scoring System</CardTitle>
+            <p className="text-xs text-muted mt-1">
+              Swachhta Score and LiFE Index are weighted citizen impact indicators ({stats.scoringModelVersion}).
+            </p>
+          </div>
+          <Badge tone="forest" className="self-start sm:self-auto">Points Ledger</Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-[#BBE0C9] bg-[#E1F3E8]/50 p-4 flex items-start gap-3">
+            <span className="w-9 h-9 rounded-lg bg-[#E1F3E8] text-[#1F633B] flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#1F633B]">
+                Reward Rule
+              </p>
+              <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.01em] tabular-nums text-ink mt-1">
+                +{stats.scoreRules.resolvedReward} points
+              </p>
+              <p className="text-xs text-muted mt-1">
+                For each report that gets resolved as valid.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#F7BEBA] bg-[#FEE4E2]/50 p-4 flex items-start gap-3">
+            <span className="w-9 h-9 rounded-lg bg-[#FEE4E2] text-[#B42318] flex items-center justify-center shrink-0">
+              <TrendingDown className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#B42318]">
+                Penalty Rule
+              </p>
+              <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.01em] tabular-nums text-ink mt-1">
+                -{stats.scoreRules.rejectedPenalty} points
+              </p>
+              <p className="text-xs text-muted mt-1">
+                For each report rejected as invalid or fake.
+              </p>
+            </div>
           </div>
         </div>
-      </AppShell>
-    );
-  }
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-xl border border-edge bg-paper/60 p-4">
+            <p className="text-xs text-muted">Resolved Reports</p>
+            <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.01em] tabular-nums text-ink mt-1">
+              {stats.resolvedReports}
+            </p>
+          </div>
+          <div className="rounded-xl border border-edge bg-paper/60 p-4">
+            <p className="text-xs text-muted">Rejected Reports</p>
+            <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.01em] tabular-nums text-ink mt-1">
+              {stats.rejectedReports}
+            </p>
+          </div>
+          <div className="rounded-xl border border-edge bg-paper/60 p-4">
+            <p className="text-xs text-muted">Net Score Impact</p>
+            <p className="font-serif text-[28px] leading-[1.1] tracking-[-0.01em] tabular-nums text-ink mt-1">
+              {netImpact >= 0 ? `+${netImpact}` : netImpact}
+            </p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
 
   return (
     <AppShell>
-      <div className="dashboard-shell">
-        <div className="dashboard-content space-y-8">
-          {/* Welcome Section */}
-          <div className="dashboard-hero p-8 md:p-10 relative overflow-hidden">
-            <div className="absolute right-0 top-0 h-44 w-44 translate-x-8 -translate-y-8 rounded-full bg-white bg-opacity-10" />
-            <div className="relative">
-              <p className="text-emerald-100 uppercase tracking-[0.2em] text-xs mb-3">Citizen Command Center</p>
-              <h2 className="text-3xl md:text-4xl font-bold mb-2">Welcome, {user?.name || user?.full_name}!</h2>
-              <p className="text-emerald-50 max-w-2xl">Help us keep our community clean and green. Report waste and track your impact.</p>
-            </div>
+      {loading ? (
+        <CitizenDashboardSkeleton />
+      ) : (
+        <div className="space-y-6 animate-fade-up">
+          <PageHeader
+            eyebrow="Citizen workspace"
+            title={`Welcome, ${firstName}`}
+            subtitle="Report local waste, monitor verification progress, and track your civic impact."
+            actions={
+              <Button variant="primary" onClick={() => navigate('/submit-report')}>
+                <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+                <span>Report waste</span>
+              </Button>
+            }
+          />
+
+          <div className="flex items-center justify-between gap-4">
+            <SegmentedTabs
+              tabs={tabItems}
+              value={activeTab}
+              onChange={handleTabChange}
+              ariaLabel="Citizen workspace sections"
+            />
           </div>
 
-          {/* Quick Stats */}
-          <div className="dashboard-panel p-6 md:p-8">
-            <h3 className="text-2xl font-bold text-dark-900 mb-5">Quick Statistics</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-5">
-              {[
-                { label: 'Reports Submitted', value: stats.totalReports, icon: '📸', color: 'primary' },
-                { label: 'Verified Reports', value: stats.verifiedReports, icon: '✅', color: 'green' },
-                { label: 'Your Score', value: stats.totalScore, icon: '⭐', color: 'accent' },
-                { label: 'Rank', value: stats.rank, icon: '🏆', color: 'purple' },
-                { label: 'Swaacht Score', value: formatScore(stats.swaachtScore), icon: '🧼', color: 'teal' },
-                { label: 'LiFE Index', value: formatScore(stats.lifeIndexScore), icon: '🌱', color: 'emerald' },
-              ].map((stat, idx) => (
-                <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-                  <div className="text-4xl mb-3">{stat.icon}</div>
-                  <p className="text-3xl font-bold text-dark-900 mb-1">{stat.value}</p>
-                  <p className="text-sm text-dark-600">{stat.label}</p>
-                </div>
-              ))}
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#F7BEBA] bg-[#FEE4E2] px-4 py-3 text-sm text-[#B42318]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
             </div>
-          </div>
+          )}
 
-          {/* Get Started Section */}
-          <div className="dashboard-panel p-6 md:p-8">
-            <h3 className="text-2xl font-bold text-dark-900 mb-5">Get Started</h3>
-            <div>
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              {/* 4 KPI StatCards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <StatCard
+                  label="Reports submitted"
+                  value={stats.totalReports}
+                  icon={Camera}
+                />
+                <StatCard
+                  label="Verified reports"
+                  value={stats.verifiedReports}
+                  icon={ShieldCheck}
+                />
+                <StatCard
+                  label="Points"
+                  value={stats.totalScore}
+                  icon={Award}
+                />
+                <StatCard
+                  label="Rank"
+                  value={stats.rank}
+                  icon={Trophy}
+                />
+              </div>
+
+              {/* 2 ScoreRing Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <button
-                  onClick={() => navigate('/submit-report')}
-                  className="p-6 bg-gradient-to-br from-emerald-50 to-cyan-50 border-2 border-emerald-200 rounded-xl hover:border-emerald-400 hover:shadow-lg transition-all hover:scale-[1.02] text-left"
-                >
-                  <svg className="w-8 h-8 text-primary-600 mb-3" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z" />
-                  </svg>
-                  <h4 className="font-bold text-dark-900">📋 Submit Report</h4>
-                  <p className="text-sm text-dark-600 mt-1">Upload photos and location of waste you found</p>
-                </button>
-
-                <button
-                  onClick={() => navigate('/reports-list')}
-                  className="p-6 bg-gradient-to-br from-sky-50 to-blue-100 border-2 border-blue-200 rounded-xl hover:border-blue-400 hover:shadow-lg transition-all hover:scale-[1.02] text-left"
-                >
-                  <svg className="w-8 h-8 text-accent-600 mb-3" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                  </svg>
-                  <h4 className="font-bold text-dark-900">📊 View Reports</h4>
-                  <p className="text-sm text-dark-600 mt-1">Check status of your submitted reports and feedback</p>
-                </button>
+                <ScoreRing
+                  value={stats.swaachtScore}
+                  label="Swachhta Score"
+                  description="Weighted cleanliness impact across resolution, verification, validity, and AI litter severity."
+                />
+                <ScoreRing
+                  value={stats.lifeIndexScore}
+                  label="LiFE Index"
+                  description="Sustainable civic participation index combining cleanup outcomes and reporting activity."
+                />
               </div>
-            </div>
-          </div>
 
-          {/* How It Works */}
-          <div className="dashboard-panel p-6 md:p-8">
-            <h3 className="text-2xl font-bold text-dark-900 mb-5">How It Works</h3>
-            <div>
-              <div className="space-y-4">
-                {[
-                  { step: '1', title: '📸 Report Waste', desc: 'Take a photo and submit details about waste you see' },
-                  { step: '2', title: '📍 Submit Location', desc: 'Mark the exact location using GPS or manual address' },
-                  { step: '3', title: '⏳ Track Progress', desc: 'Monitor verification and action taken on your report' },
-                  { step: '4', title: '⭐ Earn Credits', desc: 'Get rewarded with points for your contribution' },
-                ].map((item, idx) => (
-                  <div key={idx} className="flex gap-4 pb-4 border-b border-dark-100 last:border-0">
-                    <div className="w-8 h-8 bg-gradient-primary text-white rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0">
-                      {item.step}
+              {/* Quick Actions */}
+              <section aria-labelledby="quick-actions-heading" className="space-y-3">
+                <h2 id="quick-actions-heading" className="text-lg font-semibold text-ink">
+                  Quick actions
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/submit-report')}
+                    className="group text-left rounded-2xl border border-edge bg-white p-5 shadow-soft hover:border-forest/40 hover:bg-subtle/40 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <span className="w-10 h-10 rounded-xl bg-forest-tint text-forest flex items-center justify-center shrink-0">
+                          <FilePlus2 className="w-5 h-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-semibold text-ink">Submit report</h3>
+                          <p className="text-sm text-muted mt-1">
+                            Upload photos and location of waste you found
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight
+                        className="w-4 h-4 text-muted group-hover:text-forest shrink-0 mt-1 transition-colors"
+                        aria-hidden="true"
+                      />
                     </div>
-                    <div>
-                      <h4 className="font-semibold text-dark-900">{item.title}</h4>
-                      <p className="text-sm text-dark-600">{item.desc}</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/reports-list')}
+                    className="group text-left rounded-2xl border border-edge bg-white p-5 shadow-soft hover:border-forest/40 hover:bg-subtle/40 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <span className="w-10 h-10 rounded-xl bg-forest-tint text-forest flex items-center justify-center shrink-0">
+                          <ClipboardList className="w-5 h-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-semibold text-ink">My reports</h3>
+                          <p className="text-sm text-muted mt-1">
+                            Check status of your submitted reports and feedback
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight
+                        className="w-4 h-4 text-muted group-hover:text-forest shrink-0 mt-1 transition-colors"
+                        aria-hidden="true"
+                      />
                     </div>
+                  </button>
+                </div>
+              </section>
+
+              {/* How It Works (Horizontal 4-step stepper on desktop, vertical on mobile) */}
+              <Card>
+                <CardHeader>
+                  <CardTitle>How it works</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ol className="grid grid-cols-1 md:grid-cols-4 gap-5">
+                    {HOW_IT_WORKS_STEPS.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <li
+                          key={item.step}
+                          className="relative flex md:flex-col items-start gap-3.5 md:gap-3 rounded-xl bg-paper/70 border border-edge p-4"
+                        >
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="w-9 h-9 rounded-xl bg-forest text-paper flex items-center justify-center">
+                              <Icon className="w-4 h-4" aria-hidden="true" />
+                            </span>
+                            <span className="text-xs font-semibold text-muted tabular-nums">
+                              Step {item.step}
+                            </span>
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-semibold text-ink">{item.title}</h3>
+                            <p className="text-xs text-muted mt-1 leading-relaxed">
+                              {item.description}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </CardContent>
+              </Card>
+
+              {/* Recent Updates */}
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-3">
+                    <CardTitle>Recent updates</CardTitle>
+                    {notifications.length > 0 && (
+                      <Badge tone="neutral">{notifications.length} recent</Badge>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
+                </CardHeader>
+                <CardContent>
+                  {notifications.length === 0 ? (
+                    <EmptyState
+                      icon={Bell}
+                      title="No updates yet"
+                      description="Notifications will appear here when your waste reports are verified, assigned, or resolved."
+                    />
+                  ) : (
+                    <ul className="divide-y divide-edge">
+                      {notifications.map((notice) => {
+                        const NoticeIcon = NOTIFICATION_ICON_MAP[notice.type] || Bell;
+                        const relTime = formatRelativeTime(notice.created_at);
+                        return (
+                          <li
+                            key={notice.id}
+                            className="py-3.5 first:pt-0 last:pb-0 flex items-start gap-3"
+                          >
+                            <span className="w-9 h-9 rounded-xl bg-forest-tint text-forest flex items-center justify-center shrink-0 mt-0.5">
+                              <NoticeIcon className="w-4 h-4" aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-semibold text-ink">{notice.title}</p>
+                                {relTime && (
+                                  <span className="text-xs text-muted tabular-nums shrink-0">
+                                    {relTime}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-sm text-muted mt-0.5 leading-relaxed">
+                                {notice.message}
+                              </p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
 
-          <div className="dashboard-panel p-6 md:p-8">
-            <h3 className="text-2xl font-bold text-dark-900 mb-5">Recent Updates</h3>
-            <div className="space-y-3">
-              {notifications.length === 0 ? (
-                <p className="text-dark-600">No updates yet.</p>
-              ) : (
-                notifications.map((notice) => (
-                  <div key={notice.id} className="p-4 rounded-xl border border-slate-200 bg-white">
-                    <p className="font-semibold text-dark-900">{notice.title}</p>
-                    <p className="text-sm text-dark-600 mt-1">{notice.message}</p>
+              {renderScoringRules()}
+            </div>
+          )}
+
+          {activeTab === 'score' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <ScoreRing
+                  value={stats.swaachtScore}
+                  label="Swachhta Score"
+                  description="Weighted cleanliness impact across resolution, verification, validity, and AI litter severity."
+                />
+                <ScoreRing
+                  value={stats.lifeIndexScore}
+                  label="LiFE Index"
+                  description="Sustainable civic participation index combining cleanup outcomes and reporting activity."
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <StatCard label="Points" value={stats.totalScore} icon={Award} />
+                <StatCard label="Leaderboard rank" value={stats.rank} icon={Trophy} />
+              </div>
+
+              {renderScoringRules()}
+            </div>
+          )}
+
+          {activeTab === 'profile' && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <CardTitle>Citizen profile</CardTitle>
+                    <p className="text-xs text-muted mt-1">
+                      Account details associated with your current session.
+                    </p>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="dashboard-panel p-6 md:p-8">
-            <h3 className="text-2xl font-bold text-dark-900 mb-5">Scoring System</h3>
-            <p className="text-sm text-dark-600 mb-4">
-              Swaacht Score and LiFE Index are weighted citizen impact indicators. Model: {stats.scoringModelVersion}.
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
-                <p className="text-xs uppercase tracking-wider text-emerald-700 font-semibold">Reward Rule</p>
-                <p className="text-2xl font-bold text-emerald-800 mt-2">+{stats.scoreRules.resolvedReward} points</p>
-                <p className="text-sm text-emerald-700 mt-1">For each report that gets resolved as valid.</p>
-              </div>
-
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-5">
-                <p className="text-xs uppercase tracking-wider text-rose-700 font-semibold">Penalty Rule</p>
-                <p className="text-2xl font-bold text-rose-800 mt-2">-{stats.scoreRules.rejectedPenalty} points</p>
-                <p className="text-sm text-rose-700 mt-1">For each report rejected as invalid/fake.</p>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Resolved Reports</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{stats.resolvedReports}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Rejected Reports</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">{stats.rejectedReports}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">Net Score Impact</p>
-                <p className="text-2xl font-bold text-slate-900 mt-1">
-                  {stats.pointsFromResolved - stats.pointsLostFromRejected}
-                </p>
-              </div>
-            </div>
-          </div>
+                  <Badge tone="forest">Read-only</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <InfoRow icon={User} label="Full name" value={displayName} />
+                <InfoRow
+                  icon={ClipboardList}
+                  label="Email"
+                  value={user?.email || stats.email || 'Not available'}
+                />
+                <InfoRow
+                  icon={ShieldCheck}
+                  label="Role"
+                  value={(user?.role || stats.role || 'citizen').replace('_', ' ')}
+                />
+              </CardContent>
+            </Card>
+          )}
         </div>
-      </div>
+      )}
     </AppShell>
   );
 }

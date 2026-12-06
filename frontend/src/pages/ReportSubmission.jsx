@@ -1,15 +1,35 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { reportService } from '../services/reportService';
+import {
+  AlertCircle,
+  CheckCircle2,
+  MapPin,
+  Navigation,
+  Send,
+  X,
+} from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  FileDropzone,
+  FormField,
+  Input,
+  PageHeader,
+  Spinner,
+  Textarea,
+} from '../components/ui';
+import { reportService } from '../services/reportService';
 
 const IS_OFFLINE_MODE = import.meta.env.VITE_OFFLINE_MODE === 'true';
 
 export function ReportSubmission() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const [gpsLoading, setGpsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [gpsStatus, setGpsStatus] = useState('detecting'); // 'detecting' | 'captured' | 'denied' | 'unavailable'
+  const [submitError, setSubmitError] = useState('');
   const [success, setSuccess] = useState(false);
 
   // GPS coordinates
@@ -24,77 +44,106 @@ export function ReportSubmission() {
   const [description, setDescription] = useState('');
   const [manualAddress, setManualAddress] = useState('');
 
-  // Get GPS on component mount
   useEffect(() => {
+    let active = true;
+
     const requestGPS = async () => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (!active) return;
+        setGpsStatus('unavailable');
+        setUseManualAddress(true);
+        return;
+      }
+
       try {
-        setGpsLoading(true);
+        setGpsStatus('detecting');
         const coords = await reportService.getGPS();
+        if (!active) return;
         setLatitude(coords.latitude);
         setLongitude(coords.longitude);
+        setGpsStatus('captured');
 
-        const resolvedAddress = await reportService.reverseGeocode(coords.latitude, coords.longitude);
+        const resolvedAddress = await reportService.reverseGeocode(
+          coords.latitude,
+          coords.longitude
+        );
+        if (!active) return;
         setAutoAddress(resolvedAddress || 'Address unavailable. You can enter it manually.');
-        setGpsLoading(false);
-      } catch (err) {
-        setError(err.error);
+      } catch {
+        if (!active) return;
+        setGpsStatus('denied');
         setUseManualAddress(true);
-        setGpsLoading(false);
       }
     };
 
     requestGPS();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setImageFile(file);
-      // Show preview
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setImagePreview(event.target.result);
-      };
-      reader.readAsDataURL(file);
-    }
+  const handleFileSelected = (file) => {
+    if (!file) return;
+    setImageFile(file);
+    setSubmitError('');
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setImagePreview(event.target.result);
+    };
+    reader.readAsDataURL(file);
   };
+
+  const handleUseDemoGps = async () => {
+    const demoLat = 28.6139;
+    const demoLng = 77.2090;
+    setLatitude(demoLat);
+    setLongitude(demoLng);
+    setUseManualAddress(false);
+    setGpsStatus('captured');
+    setSubmitError('');
+    const resolved = await reportService.reverseGeocode(demoLat, demoLng);
+    setAutoAddress(resolved || 'Connaught Place, New Delhi (Offline Demo GPS)');
+  };
+
+  const hasPhoto = Boolean(imageFile);
+  const hasDescription = description.trim().length > 0;
+  const hasLocation = useManualAddress
+    ? manualAddress.trim().length > 0
+    : Boolean(latitude && longitude);
+  const isFormValid = hasPhoto && hasDescription && hasLocation;
+
+  const missingParts = [];
+  if (!hasPhoto) missingParts.push('photo');
+  if (!hasDescription) missingParts.push('description');
+  if (!hasLocation) missingParts.push(useManualAddress ? 'manual address' : 'location');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setSubmitError('');
     setLoading(true);
 
     try {
-      // Validate required fields
       if (!imageFile) {
         throw new Error('Please select an image');
       }
-
-      if (!description) {
+      if (!description.trim()) {
         throw new Error('Please enter a description');
       }
-
       if (!useManualAddress && (!latitude || !longitude)) {
         throw new Error('GPS location is required');
       }
-
-      if (useManualAddress && !manualAddress) {
+      if (useManualAddress && !manualAddress.trim()) {
         throw new Error('Please enter a manual address');
       }
 
-      // Upload image to Cloudinary
-      console.log('Uploading image to Cloudinary...');
       const imageUrl = await reportService.uploadImage(imageFile);
-      console.log('Image uploaded:', imageUrl);
 
-      // Submit report
-      console.log('Submitting report...');
       await reportService.submitReport(
         imageUrl,
         description,
         useManualAddress ? null : latitude,
         useManualAddress ? null : longitude,
-        useManualAddress ? manualAddress : (autoAddress || 'Address unavailable')
+        useManualAddress ? manualAddress : autoAddress || 'Address unavailable'
       );
 
       setSuccess(true);
@@ -102,7 +151,7 @@ export function ReportSubmission() {
         navigate('/reports-list');
       }, 2000);
     } catch (err) {
-      setError(err.message || err.error || 'Submission failed');
+      setSubmitError(err.message || err.error || 'Submission failed');
     } finally {
       setLoading(false);
     }
@@ -112,23 +161,23 @@ export function ReportSubmission() {
     return (
       <AppShell>
         <div className="min-h-[60vh] flex items-center justify-center px-4">
-          <div className="text-center max-w-md">
-            <div className="mb-6 flex justify-center">
-              <div className="relative">
-                <div className="absolute inset-0 bg-gradient-primary rounded-full blur-xl opacity-75"></div>
-                <div className="relative w-20 h-20 bg-gradient-primary rounded-full flex items-center justify-center">
-                  <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                  </svg>
-                </div>
+          <Card className="max-w-md w-full">
+            <CardContent className="p-8 text-center space-y-4">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-[#E1F3E8] text-[#1F633B] flex items-center justify-center">
+                <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
               </div>
-            </div>
-            <h2 className="text-2xl font-bold text-dark-900 mb-2">Report Submitted!</h2>
-            <p className="text-dark-600 mb-6">
-              Thank you for contributing to a cleaner environment. Your report is now under review.
-            </p>
-            <p className="text-sm text-dark-500">Redirecting to your reports...</p>
-          </div>
+              <h1 className="font-serif text-[32px] leading-[1.1] tracking-[-0.01em] text-ink">
+                Report submitted
+              </h1>
+              <p className="text-sm text-muted">
+                Thank you for contributing to a cleaner neighborhood. Your report has been queued for review.
+              </p>
+              <div className="pt-1 flex items-center justify-center gap-2 text-xs text-muted">
+                <Spinner size="sm" label="Redirecting" />
+                <span>Redirecting to your reports...</span>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </AppShell>
     );
@@ -136,183 +185,269 @@ export function ReportSubmission() {
 
   return (
     <AppShell>
-      <div className="max-w-2xl mx-auto py-4">
-          {/* Header */}
-          <div className="mb-8">
-            <h1 className="text-4xl font-bold text-dark-900 mb-2">Submit Waste Report</h1>
-            <p className="text-dark-600">Help keep our community clean by reporting waste locations</p>
+      <div className="max-w-3xl mx-auto space-y-6 animate-fade-up">
+        <PageHeader
+          eyebrow="New complaint"
+          title="Submit Waste Report"
+          subtitle="Help keep our community clean by reporting waste locations."
+        />
+
+        {submitError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-[#F7BEBA] bg-[#FEE4E2] px-4 py-3 text-sm text-[#B42318]"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{submitError}</span>
           </div>
+        )}
 
-          {/* Error Alert */}
-          {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
-              <svg className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-              </svg>
-              <span className="text-sm text-red-700">{error}</span>
-            </div>
-          )}
-
-          {/* Form Card */}
-          <div className="card bg-white shadow-lg p-8 space-y-8">
+        <Card>
+          <CardContent className="p-6 sm:p-8">
             <form onSubmit={handleSubmit} className="space-y-8">
-              {/* Image Upload */}
-              <div>
-                <label className="label-text">📸 Upload Image</label>
-                <div className="mt-2 flex items-center justify-center gap-4">
-                  {/* Camera Input */}
-                  <label className="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-primary-300 rounded-lg hover:border-primary-500 hover:bg-primary-50 cursor-pointer transition-colors">
-                    <svg className="w-8 h-8 text-primary-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    <span className="text-sm font-semibold text-primary-600">Camera</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={handleImageChange}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {/* File Input */}
-                  <label className="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-accent-300 rounded-lg hover:border-accent-500 hover:bg-accent-50 cursor-pointer transition-colors">
-                    <svg className="w-8 h-8 text-accent-600 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                    </svg>
-                    <span className="text-sm font-semibold text-accent-600">File Upload</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageChange}
-                      className="hidden"
-                    />
-                  </label>
+              {/* Section 1: Photo */}
+              <section aria-labelledby="section-photo" className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-forest text-paper text-xs font-semibold flex items-center justify-center tabular-nums">
+                      1
+                    </span>
+                    <h2 id="section-photo" className="text-lg font-semibold text-ink">
+                      Photo
+                    </h2>
+                  </div>
+                  {imageFile && <Badge tone="green">Selected</Badge>}
                 </div>
 
-                {/* Image Preview */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+                  <FileDropzone
+                    label="Take photo"
+                    hint="Use device camera"
+                    capture="environment"
+                    accept="image/*"
+                    disabled={loading}
+                    onFileSelect={handleFileSelected}
+                    className="h-full"
+                  />
+                  <FileDropzone
+                    label="Upload from device"
+                    hint="Drag & drop or browse"
+                    accept="image/*"
+                    disabled={loading}
+                    onFileSelect={handleFileSelected}
+                    className="h-full"
+                  />
+                </div>
+
                 {imagePreview && (
-                  <div className="mt-4 relative">
-                    <img src={imagePreview} alt="Preview" className="w-full h-64 object-cover rounded-lg" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImageFile(null);
-                        setImagePreview(null);
-                      }}
-                      className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white p-2 rounded-full transition-colors"
-                    >
-                      ✕
-                    </button>
+                  <div className="rounded-2xl border border-edge bg-paper/50 p-3 space-y-3">
+                    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-edge bg-white">
+                      <img
+                        src={imagePreview}
+                        alt="Selected waste preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-ink font-medium truncate max-w-[240px]">
+                        {imageFile?.name}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setImageFile(null);
+                          setImagePreview(null);
+                        }}
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Remove photo</span>
+                      </Button>
+                    </div>
                   </div>
                 )}
-              </div>
+              </section>
 
-              {/* Description */}
-              <div>
-                <label className="label-text">📝 Description</label>
-                <textarea
-                  placeholder="Describe the waste location, type, and severity..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  disabled={loading}
-                  className="input-field resize-none h-32 mt-2"
-                />
-              </div>
+              {/* Section 2: Description */}
+              <section
+                aria-labelledby="section-description"
+                className="space-y-3 pt-6 border-t border-edge"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-forest text-paper text-xs font-semibold flex items-center justify-center tabular-nums">
+                    2
+                  </span>
+                  <h2 id="section-description" className="text-lg font-semibold text-ink">
+                    Description
+                  </h2>
+                </div>
 
-              {/* Location */}
-              <div>
-                <label className="label-text">📍 Location</label>
+                <FormField label="Waste details" required>
+                  <Textarea
+                    placeholder="Describe the waste location, type, and severity..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    disabled={loading}
+                    rows={4}
+                  />
+                </FormField>
+              </section>
 
-                {gpsLoading ? (
-                  <div className="mt-2 p-4 bg-primary-50 rounded-lg flex items-center gap-3">
-                    <svg className="animate-spin h-5 w-5 text-primary-600" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    <span className="text-sm text-primary-600">Getting your GPS location...</span>
+              {/* Section 3: Location */}
+              <section
+                aria-labelledby="section-location"
+                className="space-y-4 pt-6 border-t border-edge"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-forest text-paper text-xs font-semibold flex items-center justify-center tabular-nums">
+                    3
+                  </span>
+                  <h2 id="section-location" className="text-lg font-semibold text-ink">
+                    Location
+                  </h2>
+                </div>
+
+                {/* Single unified GPS status component */}
+                {gpsStatus === 'detecting' && (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-edge bg-subtle/60 p-4 flex items-center gap-3"
+                  >
+                    <Spinner size="sm" label="Detecting GPS location" />
+                    <div>
+                      <p className="text-sm font-medium text-ink">Detecting GPS location...</p>
+                      <p className="text-xs text-muted">
+                        Requesting coordinates from your browser.
+                      </p>
+                    </div>
                   </div>
-                ) : latitude && longitude ? (
-                  <div className="mt-2 p-4 bg-green-50 border border-green-200 rounded-lg">
-                    <p className="text-sm text-green-700 font-semibold mb-2">✓ GPS Location Captured</p>
-                    <p className="text-xs text-green-600">Address: {autoAddress || 'Fetching address...'}</p>
-                    <button
-                      type="button"
-                      onClick={() => setUseManualAddress(true)}
-                      className="mt-2 text-xs text-green-600 hover:text-green-700 underline"
-                    >
-                      Use manual address instead?
-                    </button>
-                  </div>
-                ) : (
-                  <div className="mt-2 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
-                    <p className="text-sm text-yellow-700 font-semibold mb-2">⚠️ GPS Access Denied</p>
-                    <p className="text-xs text-yellow-600 mb-3">
-                      Please enter your location manually or enable location services
-                    </p>
-                    {IS_OFFLINE_MODE && (
-                      <button
+                )}
+
+                {gpsStatus === 'captured' && latitude && longitude && (
+                  <div className="rounded-xl border border-[#BBE0C9] bg-[#E1F3E8]/50 p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <MapPin
+                          className="w-4 h-4 text-[#1F633B] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#1F633B]">
+                            GPS location captured
+                          </p>
+                          <p className="text-xs text-ink mt-0.5 break-words">
+                            {autoAddress || 'Resolving address...'}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge tone="green">Ready</Badge>
+                    </div>
+                    {!useManualAddress ? (
+                      <Button
                         type="button"
-                        onClick={async () => {
-                          const demoLat = 28.6139;
-                          const demoLng = 77.2090;
-                          setLatitude(demoLat);
-                          setLongitude(demoLng);
-                          setUseManualAddress(false);
-                          setError('');
-                          const resolved = await reportService.reverseGeocode(demoLat, demoLng);
-                          setAutoAddress(resolved || 'Connaught Place, New Delhi (Offline Demo GPS)');
-                        }}
-                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-md"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setUseManualAddress(true)}
                       >
-                        Use Offline Demo GPS (New Delhi)
-                      </button>
+                        Use manual address instead
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setUseManualAddress(false)}
+                      >
+                        Use captured GPS instead
+                      </Button>
                     )}
                   </div>
                 )}
 
-                {useManualAddress && (
-                  <div className="mt-4">
-                    <label className="label-text text-sm">📄 Manual Address</label>
-                    <input
+                {(gpsStatus === 'denied' || gpsStatus === 'unavailable') && (
+                  <div className="rounded-xl border border-[#EBD594] bg-[#FBF0CF]/60 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Navigation
+                        className="w-4 h-4 text-[#7A4F00] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <p className="text-sm font-semibold text-[#7A4F00]">
+                          {gpsStatus === 'denied'
+                            ? 'GPS access denied'
+                            : 'GPS unavailable on this device'}
+                        </p>
+                        <p className="text-xs text-ink/80 mt-0.5">
+                          Enter a street address or landmark below to pinpoint the waste location.
+                        </p>
+                      </div>
+                    </div>
+
+                    {IS_OFFLINE_MODE && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleUseDemoGps}
+                      >
+                        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Use offline demo GPS</span>
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {(useManualAddress || gpsStatus === 'denied' || gpsStatus === 'unavailable') && (
+                  <FormField label="Manual address" required>
+                    <Input
                       type="text"
-                      placeholder="Enter the complete address of waste location"
+                      placeholder="Street, landmark, or ward"
                       value={manualAddress}
                       onChange={(e) => setManualAddress(e.target.value)}
                       disabled={loading}
-                      className="input-field mt-2"
                     />
-                  </div>
+                  </FormField>
                 )}
-              </div>
+              </section>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={loading || gpsLoading || !imageFile}
-                className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              {/* Section 4: Review & submit */}
+              <section
+                aria-labelledby="section-review"
+                className="space-y-4 pt-6 border-t border-edge"
               >
-                {loading ? (
-                  <>
-                    <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Submitting Report...
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                    </svg>
-                    Submit Report
-                  </>
-                )}
-              </button>
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-forest text-paper text-xs font-semibold flex items-center justify-center tabular-nums">
+                    4
+                  </span>
+                  <h2 id="section-review" className="text-lg font-semibold text-ink">
+                    Review &amp; submit
+                  </h2>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl bg-paper border border-edge p-4">
+                  <p className="text-xs text-muted">
+                    {isFormValid
+                      ? 'All required details provided. Ready to submit for AI analysis and officer review.'
+                      : `Still needed: ${missingParts.join(', ')}.`}
+                  </p>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    loading={loading}
+                    disabled={!isFormValid || gpsStatus === 'detecting'}
+                    className="sm:min-w-[180px] disabled:bg-subtle disabled:text-muted disabled:border-edge disabled:opacity-100"
+                  >
+                    {!loading && <Send className="w-4 h-4" aria-hidden="true" />}
+                    <span>{loading ? 'Submitting...' : 'Submit Report'}</span>
+                  </Button>
+                </div>
+              </section>
             </form>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
+      </div>
     </AppShell>
   );
 }
