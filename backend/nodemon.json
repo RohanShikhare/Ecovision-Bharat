@@ -1,0 +1,3 @@
+{
+  "ignore": ["offline_db.json", "uploads/*"]
+}
