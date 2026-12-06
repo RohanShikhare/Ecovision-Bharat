@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 import { reportService } from '../services/reportService';
 import 'leaflet/dist/leaflet.css';
 
@@ -304,9 +304,8 @@ export function GovernmentDashboard() {
 
   if (loading) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <div className="ml-72 flex-1 min-h-screen dashboard-shell flex items-center justify-center">
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center">
           <div className="text-center">
             <svg className="animate-spin h-14 w-14 text-teal-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -315,15 +314,14 @@ export function GovernmentDashboard() {
             <p className="text-slate-700 font-semibold">Loading governance intelligence dashboard...</p>
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-72 flex-1 min-h-screen dashboard-shell">
-        <div className="dashboard-content max-w-7xl mx-auto px-4 py-10 space-y-8">
+    <AppShell>
+      <div className="dashboard-shell">
+        <div className="dashboard-content space-y-8">
           <div className="dashboard-hero p-8 md:p-10">
             <p className="text-emerald-100 uppercase tracking-[0.2em] text-xs mb-3">Government Command Dashboard</p>
             <h1 className="text-3xl md:text-5xl font-bold mb-3">{levelConfig.title}</h1>
@@ -500,6 +498,6 @@ export function GovernmentDashboard() {
           </div>
         </div>
       </div>
-    </div>
+    </AppShell>
   );
 }

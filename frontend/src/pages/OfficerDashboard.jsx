@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 import { reportService } from '../services/reportService';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -275,16 +275,6 @@ export function OfficerDashboard() {
     );
   };
 
-  const getSeverityColor = (severity) => {
-    const colors = {
-      low: 'bg-green-50 border-green-200',
-      medium: 'bg-yellow-50 border-yellow-200',
-      high: 'bg-red-50 border-red-200',
-      unknown: 'bg-slate-50 border-slate-300',
-    };
-    return colors[severity] || colors.low;
-  };
-
   const formatDate = (date) => {
     return new Date(date).toLocaleDateString('en-US', {
       month: 'short',
@@ -307,9 +297,8 @@ export function OfficerDashboard() {
 
   if (loading) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <div className="ml-72 flex-1 min-h-screen dashboard-shell flex items-center justify-center">
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center">
           <div className="text-center space-y-6">
             <div className="inline-flex items-center justify-center">
               <svg className="animate-spin h-16 w-16 text-teal-600" fill="none" viewBox="0 0 24 24">
@@ -323,15 +312,14 @@ export function OfficerDashboard() {
             </div>
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-72 flex-1 min-h-screen dashboard-shell">
-        <div className="dashboard-content max-w-7xl mx-auto px-4 py-12">
+    <AppShell>
+      <div className="dashboard-shell">
+        <div className="dashboard-content">
           {/* Header */}
           <div className="dashboard-hero mb-12 p-10 relative overflow-hidden">
             <div className="absolute inset-0 opacity-10">
@@ -414,9 +402,9 @@ export function OfficerDashboard() {
 
           {/* Sorting Controls */}
           <div className="mb-8 flex gap-4 dashboard-panel p-4 flex-wrap">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="font-semibold text-slate-700 text-sm">📊 Sort By:</span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {[
                   { value: 'severity', label: '🚨 Severity', icon: '' },
                   { value: 'score', label: '📈 Litter Score', icon: '' },
@@ -730,6 +718,6 @@ export function OfficerDashboard() {
           </div>
         </div>
       )}
-    </div>
+    </AppShell>
   );
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { reportService } from '../services/reportService';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 
 const IS_OFFLINE_MODE = import.meta.env.VITE_OFFLINE_MODE === 'true';
 
@@ -89,7 +89,7 @@ export function ReportSubmission() {
 
       // Submit report
       console.log('Submitting report...');
-      const result = await reportService.submitReport(
+      await reportService.submitReport(
         imageUrl,
         description,
         useManualAddress ? null : latitude,
@@ -110,9 +110,8 @@ export function ReportSubmission() {
 
   if (success) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <div className="ml-64 flex-1 min-h-screen bg-gradient-to-br from-primary-50 via-white to-accent-50 flex items-center justify-center px-4">
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center px-4">
           <div className="text-center max-w-md">
             <div className="mb-6 flex justify-center">
               <div className="relative">
@@ -131,15 +130,13 @@ export function ReportSubmission() {
             <p className="text-sm text-dark-500">Redirecting to your reports...</p>
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-64 flex-1 min-h-screen bg-gradient-to-br from-primary-50 via-white to-accent-50">
-        <div className="max-w-2xl mx-auto px-4 py-12">
+    <AppShell>
+      <div className="max-w-2xl mx-auto py-4">
           {/* Header */}
           <div className="mb-8">
             <h1 className="text-4xl font-bold text-dark-900 mb-2">Submit Waste Report</h1>
@@ -316,7 +313,6 @@ export function ReportSubmission() {
             </form>
           </div>
         </div>
-      </div>
-    </div>
+    </AppShell>
   );
 }

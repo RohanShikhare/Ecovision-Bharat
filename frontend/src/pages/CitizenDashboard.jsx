@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
 import { reportService } from '../services/reportService';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 
 export function CitizenDashboard() {
   const [user, setUser] = useState(null);
@@ -72,23 +72,24 @@ export function CitizenDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen dashboard-shell flex items-center justify-center">
-        <div className="text-center">
-          <svg className="animate-spin h-12 w-12 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <p className="text-dark-600 font-medium">Loading dashboard...</p>
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <div className="text-center">
+            <svg className="animate-spin h-12 w-12 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p className="text-dark-600 font-medium">Loading dashboard...</p>
+          </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-72 flex-1 min-h-screen dashboard-shell">
-        <div className="dashboard-content max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+    <AppShell>
+      <div className="dashboard-shell">
+        <div className="dashboard-content space-y-8">
           {/* Welcome Section */}
           <div className="dashboard-hero p-8 md:p-10 relative overflow-hidden">
             <div className="absolute right-0 top-0 h-44 w-44 translate-x-8 -translate-y-8 rounded-full bg-white bg-opacity-10" />
@@ -229,6 +230,6 @@ export function CitizenDashboard() {
           </div>
         </div>
       </div>
-    </div>
+    </AppShell>
   );
 }

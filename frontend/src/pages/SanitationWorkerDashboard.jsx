@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 import { reportService } from '../services/reportService';
 
 export function SanitationWorkerDashboard() {
@@ -79,20 +79,18 @@ export function SanitationWorkerDashboard() {
 
   if (loading) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <div className="ml-72 flex-1 min-h-screen dashboard-shell flex items-center justify-center">
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center">
           <p className="text-slate-700 font-semibold">Loading assigned cleanup tasks...</p>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-72 flex-1 min-h-screen dashboard-shell">
-        <div className="dashboard-content max-w-7xl mx-auto px-4 py-10 space-y-6">
+    <AppShell>
+      <div className="dashboard-shell">
+        <div className="dashboard-content space-y-6">
           <div className="dashboard-hero p-8 md:p-10">
             <p className="text-emerald-100 uppercase tracking-[0.2em] text-xs mb-3">Field Operations</p>
             <h1 className="text-4xl font-bold mb-2">Sanitation Worker Dashboard</h1>
@@ -230,6 +228,6 @@ export function SanitationWorkerDashboard() {
           )}
         </div>
       </div>
-    </div>
+    </AppShell>
   );
 }

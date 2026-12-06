@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { reportService } from '../services/reportService';
-import { Sidebar } from '../components/Sidebar';
+import { AppShell } from '../components/AppShell';
 
 export function ReportsList() {
   const [reports, setReports] = useState([]);
@@ -93,9 +93,8 @@ export function ReportsList() {
 
   if (loading) {
     return (
-      <div className="flex">
-        <Sidebar />
-        <div className="ml-64 flex-1 min-h-screen bg-gradient-to-br from-primary-50 via-white to-accent-50 flex items-center justify-center">
+      <AppShell>
+        <div className="min-h-[60vh] flex items-center justify-center">
           <div className="text-center">
             <svg className="animate-spin h-12 w-12 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -104,15 +103,13 @@ export function ReportsList() {
             <p className="text-dark-600">Loading your reports...</p>
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="flex">
-      <Sidebar />
-      <div className="ml-64 flex-1 min-h-screen bg-gradient-to-br from-primary-50 via-white to-accent-50">
-        <div className="max-w-6xl mx-auto px-4 py-12">
+    <AppShell>
+      <div className="max-w-6xl mx-auto py-4">
           {/* Header */}
           <div className="mb-8">
             <h1 className="text-4xl font-bold text-dark-900 mb-2">📊 My Waste Reports</h1>
@@ -233,7 +230,6 @@ export function ReportsList() {
               ))}
             </div>
           )}
-        </div>
       </div>
 
       {showDetailsModal && selectedReport && (
@@ -356,6 +352,6 @@ export function ReportsList() {
           </div>
         </div>
       )}
-    </div>
+    </AppShell>
   );
 }
