@@ -119,7 +119,7 @@ export function Login() {
       <Card>
         <CardContent className="p-6 sm:p-8 space-y-6">
           <div>
-            <h1 className="font-serif text-[32px] md:text-[40px] leading-tight text-ink">
+            <h1 className="font-serif text-[32px] md:text-[40px] leading-[1.1] tracking-[-0.01em] text-ink">
               Welcome back
             </h1>
             <p className="text-sm text-muted mt-1">

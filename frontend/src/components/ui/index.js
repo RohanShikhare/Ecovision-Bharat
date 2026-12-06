@@ -5,6 +5,11 @@ export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export { EmptyState } from './EmptyState';
 export { FileDropzone } from './FileDropzone';
 export { FormField, Input, Select, Textarea } from './FormField';
+export { InfoRow } from './InfoRow';
 export { Modal } from './Modal';
+export { PageHeader } from './PageHeader';
+export { ScoreRing } from './ScoreRing';
+export { SegmentedTabs } from './SegmentedTabs';
 export { Skeleton, Spinner } from './Spinner';
+export { StatCard } from './StatCard';
 export { ToastProvider, useToast } from './Toast';

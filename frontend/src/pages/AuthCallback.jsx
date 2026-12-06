@@ -42,7 +42,7 @@ export function AuthCallback() {
                 <Spinner size="md" label="Completing sign in" />
               )}
             </div>
-            <h1 className="font-serif text-[32px] leading-tight text-ink">
+            <h1 className="font-serif text-[32px] leading-[1.1] tracking-[-0.01em] text-ink">
               {error ? 'Authentication failed' : 'Completing sign in'}
             </h1>
             <p className="text-sm text-muted">

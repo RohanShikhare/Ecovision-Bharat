@@ -23,10 +23,10 @@ const ReportsList = lazy(() => import('./pages/ReportsList').then((m) => ({ defa
 
 const ROLE_DASHBOARD_ROUTES = {
   citizen: '/dashboard/citizen',
-  officer: '/dashboard/government',
+  officer: '/dashboard/officer',
   sanitation_worker: '/dashboard/sanitation-worker',
-  commissioner: '/dashboard/government',
-  admin: '/dashboard/government',
+  commissioner: '/dashboard/officer',
+  admin: '/dashboard/admin',
 };
 
 function RoleDashboardRedirect() {

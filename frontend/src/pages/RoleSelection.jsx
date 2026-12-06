@@ -183,7 +183,7 @@ export function RoleSelection() {
         </div>
 
         <div className="space-y-2">
-          <h1 className="font-serif text-[32px] md:text-[40px] leading-tight text-ink">
+          <h1 className="font-serif text-[32px] md:text-[40px] leading-[1.1] tracking-[-0.01em] text-ink">
             Select your role
           </h1>
           <p className="text-sm text-muted">

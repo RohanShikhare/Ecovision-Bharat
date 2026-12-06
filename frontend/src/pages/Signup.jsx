@@ -58,7 +58,9 @@ export function Signup() {
             <div className="mx-auto w-14 h-14 rounded-2xl bg-[#E1F3E8] text-[#1F633B] flex items-center justify-center">
               <CheckCircle2 className="w-7 h-7" aria-hidden="true" />
             </div>
-            <h1 className="font-serif text-[32px] leading-tight text-ink">Account created</h1>
+            <h1 className="font-serif text-[32px] leading-[1.1] tracking-[-0.01em] text-ink">
+              Account created
+            </h1>
             <p className="text-sm text-muted">
               Your citizen account is ready. Redirecting to sign in...
             </p>
@@ -76,7 +78,7 @@ export function Signup() {
       <Card>
         <CardContent className="p-6 sm:p-8 space-y-6">
           <div>
-            <h1 className="font-serif text-[32px] md:text-[40px] leading-tight text-ink">
+            <h1 className="font-serif text-[32px] md:text-[40px] leading-[1.1] tracking-[-0.01em] text-ink">
               Create your account
             </h1>
             <p className="text-sm text-muted mt-1">
