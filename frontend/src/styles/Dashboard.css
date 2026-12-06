@@ -1,23 +1,9 @@
-/* Modern Officer Dashboard Styles */
-
-:root {
-  --dashboard-bg: linear-gradient(135deg, #f4fbf8 0%, #ecf8ff 50%, #eefaf2 100%);
-}
+/* Dashboard surface tokens for existing inner dashboard views (Phase 2 migrates internals) */
 
 .dashboard-shell {
-  min-height: 100vh;
-  background: var(--dashboard-bg);
+  min-height: 100%;
+  background-color: var(--bg-paper);
   position: relative;
-}
-
-.dashboard-shell::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(circle at 10% 15%, rgba(16, 185, 129, 0.12), transparent 35%),
-    radial-gradient(circle at 88% 12%, rgba(14, 165, 233, 0.1), transparent 34%);
-  pointer-events: none;
 }
 
 .dashboard-content {
@@ -26,195 +12,19 @@
 }
 
 .dashboard-hero {
-  border-radius: 24px;
-  background: linear-gradient(110deg, #0f766e 0%, #0f9d75 50%, #0891b2 100%);
-  color: #fff;
-  box-shadow: 0 24px 45px -24px rgba(15, 118, 110, 0.45);
+  border-radius: 16px;
+  background: linear-gradient(120deg, #0E3B2C 0%, #17523E 60%, #1F6B4D 100%);
+  color: #F7F5EF;
+  box-shadow: 0 1px 2px rgba(20, 35, 28, 0.04), 0 8px 24px -12px rgba(20, 35, 28, 0.16);
 }
 
 .dashboard-panel {
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 18px;
-  box-shadow: 0 18px 28px -24px rgba(15, 23, 42, 0.38);
-  backdrop-filter: blur(10px);
+  background: #FFFFFF;
+  border: 1px solid #E3E0D5;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(20, 35, 28, 0.04), 0 8px 24px -12px rgba(20, 35, 28, 0.08);
 }
 
-/* Smooth scrolling */
-html {
-  scroll-behavior: smooth;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
-
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.05);
-}
-
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #14b8a6 0%, #06b6d4 100%);
-  border-radius: 10px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #0d9488 0%, #0891b2 100%);
-}
-
-/* Card hover effects */
-.card {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  backdrop-filter: blur(10px);
-}
-
-.card:hover {
-  transform: translateY(-8px) scale(1.02);
-}
-
-/* Gradient text */
-.gradient-text {
-  background: linear-gradient(135deg, #14b8a6 0%, #06b6d4 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* Button animations */
-button {
-  transition: all 0.2s ease;
-}
-
-button:active {
-  transform: scale(0.98);
-}
-
-/* Smooth fade in animation */
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.fade-in {
-  animation: fadeIn 0.5s ease-out;
-}
-
-/* Badge pulse animation */
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-
-.badge-pulse {
-  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-/* Shimmer loading effect */
-@keyframes shimmer {
-  0% {
-    background-position: -1000px 0;
-  }
-  100% {
-    background-position: 1000px 0;
-  }
-}
-
-.shimmer {
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.2) 50%, rgba(255, 255, 255, 0) 100%);
-  background-size: 1000px 100%;
-  animation: shimmer 2s infinite;
-}
-
-/* Glass morphism effect */
-.glass {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-/* Shadow enhancements */
-.shadow-xl {
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-}
-
-.shadow-2xl {
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15), 0 15px 20px -8px rgba(0, 0, 0, 0.06);
-}
-
-/* Focus states for accessibility */
-:focus-visible {
-  outline: 2px solid #14b8a6;
-  outline-offset: 2px;
-}
-
-/* Responsive text */
-@media (max-width: 768px) {
-  h1 {
-    font-size: 1.875rem;
-  }
-
-  h2 {
-    font-size: 1.5rem;
-  }
-}
-
-/* Animation for status badges */
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  animation: fadeIn 0.3s ease-out;
-}
-
-/* Report card entrance animation */
-.report-card {
-  animation: fadeIn 0.5s ease-out;
-}
-
-/* Modal backdrop blur */
-.modal-backdrop {
-  backdrop-filter: blur(4px);
-}
-
-/* Loader animation */
-.loader {
-  border: 4px solid rgba(20, 184, 166, 0.1);
-  border-radius: 50%;
-  border-top: 4px solid #14b8a6;
-  width: 40px;
-  height: 40px;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-/* Responsive grid adjustments */
-@media (max-width: 640px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .stat-card {
-    min-height: auto;
-  }
-}
-

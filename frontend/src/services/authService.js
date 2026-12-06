@@ -92,18 +92,14 @@ export const authService = {
   },
 
   async logout() {
-    try {
-      if (!supabase?.isOffline) {
-        await supabase.auth.signOut();
-      }
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('user');
-      localStorage.removeItem('session');
-      localStorage.removeItem('userRole');
-      return { message: 'Logout successful' };
-    } catch (error) {
-      throw error;
+    if (!supabase?.isOffline) {
+      await supabase.auth.signOut();
     }
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('user');
+    localStorage.removeItem('session');
+    localStorage.removeItem('userRole');
+    return { message: 'Logout successful' };
   },
 
   async getOfflineAccounts() {
