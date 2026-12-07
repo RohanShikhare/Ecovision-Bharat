@@ -1,72 +1,52 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
-import { AppShell } from '../components/AppShell';
-import { reportService } from '../services/reportService';
+import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
+import {
+  AlertCircle,
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  Clock,
+  MapPin,
+} from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
+import { AppShell } from '../components/AppShell';
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  PageHeader,
+  SegmentedTabs,
+  Skeleton,
+  StatCard,
+} from '../components/ui';
+import { enrichReportsWithAddress } from '../lib/reportUtils';
+import { reportService } from '../services/reportService';
 
 const IS_OFFLINE_MODE = import.meta.env.VITE_OFFLINE_MODE === 'true';
-
-function OfflineGridTileLayer() {
-  const map = useMap();
-
-  useEffect(() => {
-    const OfflineLayer = L.GridLayer.extend({
-      createTile(coords) {
-        const tile = document.createElement('canvas');
-        const size = this.getTileSize();
-        tile.width = size.x;
-        tile.height = size.y;
-        const ctx = tile.getContext('2d');
-        ctx.fillStyle = '#eef6f3';
-        ctx.fillRect(0, 0, size.x, size.y);
-        ctx.strokeStyle = '#cbe2da';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(0, 0, size.x, size.y);
-        ctx.strokeStyle = '#dfeeea';
-        for (let g = 64; g < size.x; g += 64) {
-          ctx.beginPath();
-          ctx.moveTo(g, 0);
-          ctx.lineTo(g, size.y);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(0, g);
-          ctx.lineTo(size.x, g);
-          ctx.stroke();
-        }
-        ctx.fillStyle = '#7ba89b';
-        ctx.font = '11px sans-serif';
-        ctx.fillText(`Offline Grid z${coords.z} (${coords.x},${coords.y})`, 10, 20);
-        return tile;
-      },
-    });
-    const layer = new OfflineLayer();
-    layer.addTo(map);
-    return () => {
-      map.removeLayer(layer);
-    };
-  }, [map]);
-
-  return null;
-}
-
 const INDIA_CENTER = [22.9734, 78.6569];
 const INDIA_ZOOM = 5;
 
 const GOVERNANCE_LEVELS = {
   municipal: {
+    tabLabel: 'Municipal',
     title: 'Municipal Corporation View',
     subtitle: 'Street-level clusters for immediate ward action',
     precision: 2,
     windowDays: 30,
   },
   state: {
+    tabLabel: 'State',
     title: 'State Government View',
     subtitle: 'District-scale trends and resource planning',
     precision: 1,
     windowDays: 60,
   },
   central: {
+    tabLabel: 'Central',
     title: 'Central Government View',
     subtitle: 'National hotspots and policy-level priorities',
     precision: 0,
@@ -86,23 +66,33 @@ const ROLE_TO_ALLOWED_LEVELS = {
   admin: ['municipal', 'state', 'central'],
 };
 
-const statusColors = {
-  pending: 'bg-amber-100 text-amber-700',
-  verified: 'bg-sky-100 text-sky-700',
-  in_progress: 'bg-indigo-100 text-indigo-700',
-  resolved: 'bg-emerald-100 text-emerald-700',
-  rejected: 'bg-rose-100 text-rose-700',
+const STATUS_CHART_META = [
+  { key: 'pending', label: 'Pending', color: '#D97706' },
+  { key: 'verified', label: 'Verified', color: '#1D5FA8' },
+  { key: 'in_progress', label: 'In progress', color: '#4338CA' },
+  { key: 'resolved', label: 'Resolved', color: '#1F633B' },
+  { key: 'rejected', label: 'Rejected', color: '#5C6B63' },
+];
+
+const PRIORITY_BADGE_TONE = {
+  'Immediate intervention': 'red',
+  'Deploy rapid response team': 'orange',
+  'Routine monitoring': 'forest',
 };
 
+function formatCases(count) {
+  return count === 1 ? '1 case' : `${count} cases`;
+}
+
 function getCircleColor(count) {
-  if (count >= 15) return '#b91c1c';
-  if (count >= 8) return '#ea580c';
-  if (count >= 4) return '#ca8a04';
-  return '#0f766e';
+  if (count >= 15) return '#B42318';
+  if (count >= 8) return '#9F3A0E';
+  if (count >= 4) return '#8A5A00';
+  return '#0E3B2C';
 }
 
 function getRadius(count) {
-  return Math.min(8 + count * 1.4, 26);
+  return Math.min(8 + count * 1.4, 24);
 }
 
 function buildMonthlySeries(reports, windowDays) {
@@ -165,11 +155,9 @@ function groupHotspots(reports, precision) {
     const hotspot = clusters.get(key);
     hotspot.count += 1;
 
-    const unresolvedStatuses = ['pending', 'verified', 'in_progress'];
-    if (unresolvedStatuses.includes(report.status)) {
+    if (['pending', 'verified', 'in_progress'].includes(report.status)) {
       hotspot.unresolved += 1;
     }
-
     if (['high', 'critical'].includes(report.ml_severity)) {
       hotspot.critical += 1;
     }
@@ -186,49 +174,372 @@ function groupHotspots(reports, precision) {
     .sort((a, b) => b.count - a.count);
 }
 
-function isCoordinateAddress(value) {
-  if (typeof value !== 'string') return false;
-  return /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/.test(value);
+function OfflineGridTileLayer() {
+  const map = useMap();
+
+  useEffect(() => {
+    const OfflineLayer = L.GridLayer.extend({
+      createTile(coords) {
+        const tile = document.createElement('canvas');
+        const size = this.getTileSize();
+        tile.width = size.x;
+        tile.height = size.y;
+        const ctx = tile.getContext('2d');
+        ctx.fillStyle = '#F0EEE6';
+        ctx.fillRect(0, 0, size.x, size.y);
+        ctx.strokeStyle = '#E3E0D5';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(0, 0, size.x, size.y);
+        ctx.strokeStyle = '#E8E5DC';
+        for (let g = 64; g < size.x; g += 64) {
+          ctx.beginPath();
+          ctx.moveTo(g, 0);
+          ctx.lineTo(g, size.y);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, g);
+          ctx.lineTo(size.x, g);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#5C6B63';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(`Offline z${coords.z} (${coords.x},${coords.y})`, 10, 20);
+        return tile;
+      },
+    });
+    const layer = new OfflineLayer();
+    layer.addTo(map);
+    return () => {
+      map.removeLayer(layer);
+    };
+  }, [map]);
+
+  return null;
 }
 
-async function enrichReportsWithAddress(reports) {
-  return Promise.all(
-    (reports || []).map(async (report) => {
-      const currentAddress = report.location_name || report.address || '';
-      const hasCoordinates = Number.isFinite(report.latitude) && Number.isFinite(report.longitude);
-      const needsReverseGeocoding = hasCoordinates && (!currentAddress || isCoordinateAddress(currentAddress));
+function MapResizeHandler() {
+  const map = useMap();
 
-      if (!needsReverseGeocoding) {
-        return report;
-      }
+  useEffect(() => {
+    const container = map.getContainer();
+    const invalidate = () => {
+      map.invalidateSize({ animate: false });
+    };
 
-      const resolvedAddress = await reportService.reverseGeocode(report.latitude, report.longitude);
+    const timer = setTimeout(invalidate, 120);
+    let observer;
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      observer = new ResizeObserver(invalidate);
+      observer.observe(container);
+    }
+    window.addEventListener('resize', invalidate);
+
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener('resize', invalidate);
+    };
+  }, [map]);
+
+  return null;
+}
+
+function StatusDonutChart({ statusBreakdown, total }) {
+  const size = 168;
+  const strokeWidth = 22;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = useMemo(() => {
+    const sized = STATUS_CHART_META.map((item) => {
+      const count = statusBreakdown[item.key] || 0;
+      const fraction = total > 0 ? count / total : 0;
       return {
-        ...report,
-        location_name: resolvedAddress || currentAddress || 'Address unavailable',
+        ...item,
+        count,
+        length: fraction * circumference,
       };
-    })
+    });
+
+    return sized.map((segment, index) => ({
+      ...segment,
+      offset: sized.slice(0, index).reduce((sum, prev) => sum + prev.length, 0),
+    }));
+  }, [statusBreakdown, total, circumference]);
+
+  const summaryLabel = `Status distribution across ${total} total cases: ${segments
+    .map((s) => `${s.label} ${s.count}`)
+    .join(', ')}`;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row items-center gap-6">
+        <div className="relative shrink-0" style={{ width: size, height: size }}>
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            className="-rotate-90"
+            role="img"
+            aria-label={summaryLabel}
+          >
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke="#E3E0D5"
+              strokeWidth={strokeWidth}
+            />
+            {segments.map(
+              (seg) =>
+                seg.count > 0 && (
+                  <circle
+                    key={seg.key}
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={radius}
+                    fill="none"
+                    stroke={seg.color}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={`${seg.length} ${circumference}`}
+                    strokeDashoffset={-seg.offset}
+                  />
+                )
+            )}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="font-serif text-[32px] leading-none tracking-[-0.01em] tabular-nums text-ink">
+              {total}
+            </span>
+            <span className="text-[11px] font-medium text-muted mt-1">Total cases</span>
+          </div>
+        </div>
+
+        <ul className="w-full space-y-2.5">
+          {segments.map((seg) => (
+            <li
+              key={seg.key}
+              className="flex items-center justify-between gap-3 text-sm border-b border-edge/70 pb-2 last:border-0 last:pb-0"
+            >
+              <span className="flex items-center gap-2 text-ink">
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span>{seg.label}</span>
+              </span>
+              <span className="font-semibold tabular-nums text-ink">{seg.count}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Accessible visually hidden fallback table */}
+      <table className="sr-only">
+        <caption>Report status distribution</caption>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Cases</th>
+          </tr>
+        </thead>
+        <tbody>
+          {segments.map((seg) => (
+            <tr key={seg.key}>
+              <td>{seg.label}</td>
+              <td>{seg.count}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CaseTrendBarChart({ series, maxMonthly }) {
+  const [activeIdx, setActiveIdx] = useState(null);
+  const svgRef = useRef(null);
+
+  const width = 520;
+  const height = 220;
+  const pad = { top: 24, right: 16, bottom: 32, left: 34 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const safeMax = Math.max(1, maxMonthly);
+  const ticks = [0, Math.ceil(safeMax / 2), safeMax];
+
+  const barStep = plotW / Math.max(1, series.length);
+  const barW = Math.min(40, barStep * 0.56);
+
+  const summary = `Monthly case trend: ${series
+    .map((p) => `${p.label} ${formatCases(p.count)}`)
+    .join(', ')}`;
+
+  const activePoint = activeIdx !== null ? series[activeIdx] : null;
+
+  return (
+    <div className="space-y-3">
+      <div className="relative">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-auto overflow-visible"
+          role="group"
+          aria-label={summary}
+        >
+          {/* Horizontal gridlines + Y ticks */}
+          {ticks.map((tick) => {
+            const y = pad.top + plotH - (tick / safeMax) * plotH;
+            return (
+              <g key={tick}>
+                <line
+                  x1={pad.left}
+                  y1={y}
+                  x2={width - pad.right}
+                  y2={y}
+                  stroke="#E3E0D5"
+                  strokeDasharray={tick === 0 ? undefined : '3 3'}
+                />
+                <text
+                  x={pad.left - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  fill="#5C6B63"
+                  fontSize="11"
+                >
+                  {tick}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Bars + X labels */}
+          {series.map((point, idx) => {
+            const barH = Math.max(2, (point.count / safeMax) * plotH);
+            const x = pad.left + idx * barStep + (barStep - barW) / 2;
+            const y = pad.top + plotH - barH;
+            const isActive = activeIdx === idx;
+
+            return (
+              <g
+                key={point.label}
+                tabIndex={0}
+                role="button"
+                aria-label={`${point.label}: ${formatCases(point.count)}`}
+                onMouseEnter={() => setActiveIdx(idx)}
+                onMouseLeave={() => setActiveIdx(null)}
+                onFocus={() => setActiveIdx(idx)}
+                onBlur={() => setActiveIdx(null)}
+                className="cursor-pointer focus:outline-none"
+              >
+                <rect
+                  x={x}
+                  y={y}
+                  width={barW}
+                  height={barH}
+                  rx="6"
+                  fill={isActive ? '#0A2E22' : point.count > 0 ? '#0E3B2C' : '#E3E0D5'}
+                />
+                <text
+                  x={x + barW / 2}
+                  y={height - 10}
+                  textAnchor="middle"
+                  fill={isActive ? '#14231C' : '#5C6B63'}
+                  fontSize="11"
+                  fontWeight={isActive ? '600' : '400'}
+                >
+                  {point.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* SVG Tooltip on hover/focus */}
+          {activePoint && activeIdx !== null && (() => {
+            const barH = Math.max(2, (activePoint.count / safeMax) * plotH);
+            const cx = pad.left + activeIdx * barStep + barStep / 2;
+            const ty = Math.max(4, pad.top + plotH - barH - 28);
+            const boxW = 92;
+            const boxX = Math.max(pad.left, Math.min(width - pad.right - boxW, cx - boxW / 2));
+            return (
+              <g pointerEvents="none">
+                <rect x={boxX} y={ty} width={boxW} height={22} rx="6" fill="#14231C" />
+                <text
+                  x={boxX + boxW / 2}
+                  y={ty + 15}
+                  textAnchor="middle"
+                  fill="#F7F5EF"
+                  fontSize="11"
+                  fontWeight="600"
+                >
+                  {activePoint.label}: {formatCases(activePoint.count)}
+                </text>
+              </g>
+            );
+          })()}
+        </svg>
+      </div>
+
+      {/* Accessible text fallback */}
+      <ul className="sr-only">
+        {series.map((point) => (
+          <li key={point.label}>
+            {point.label}: {formatCases(point.count)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function GovernmentDashboardSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="pb-6 border-b border-edge space-y-2">
+        <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-10 w-72 max-w-full" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </div>
+      <Skeleton className="h-12 w-full max-w-sm" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <Skeleton className="xl:col-span-2 h-96 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    </div>
   );
 }
 
 export function GovernmentDashboard() {
-  const [reports, setReports] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [activeLevel, setActiveLevel] = useState('municipal');
-
   const user = useMemo(() => {
     try {
       const raw = localStorage.getItem('user');
-      if (!raw) return null;
-      return JSON.parse(raw);
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   }, []);
 
   const userRole = user?.role || localStorage.getItem('userRole') || 'officer';
-  const allowedLevels = ROLE_TO_ALLOWED_LEVELS[userRole] || ['municipal'];
+  const allowedLevels = useMemo(
+    () => ROLE_TO_ALLOWED_LEVELS[userRole] || ['municipal'],
+    [userRole]
+  );
+
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [activeLevel, setActiveLevel] = useState(
+    () => ROLE_TO_DEFAULT_LEVEL[userRole] || allowedLevels[0] || 'municipal'
+  );
 
   useEffect(() => {
     setActiveLevel((prev) => {
@@ -238,31 +549,49 @@ export function GovernmentDashboard() {
   }, [userRole, allowedLevels]);
 
   useEffect(() => {
+    let active = true;
+
     const fetchReports = async () => {
       try {
         setLoading(true);
         setError('');
         const allReports = await reportService.getAllReports();
         const reportsWithAddress = await enrichReportsWithAddress(allReports || []);
-        setReports(reportsWithAddress);
+        if (active) setReports(reportsWithAddress);
       } catch (err) {
-        setError(err.error || 'Unable to load government dashboard data.');
+        if (active) setError(err?.error || 'Unable to load government dashboard data.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchReports();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const levelConfig = GOVERNANCE_LEVELS[activeLevel];
+  const levelConfig = GOVERNANCE_LEVELS[activeLevel] || GOVERNANCE_LEVELS.municipal;
+
+  const levelTabs = useMemo(
+    () =>
+      allowedLevels.map((lvl) => ({
+        value: lvl,
+        label: GOVERNANCE_LEVELS[lvl].tabLabel,
+      })),
+    [allowedLevels]
+  );
 
   const analytics = useMemo(() => {
-    const reportsWithCoordinates = reports.filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+    const reportsWithCoordinates = reports.filter(
+      (r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude)
+    );
     const hotspots = groupHotspots(reportsWithCoordinates, levelConfig.precision);
 
     const total = reports.length;
-    const unresolved = reports.filter((r) => ['pending', 'verified', 'in_progress'].includes(r.status)).length;
+    const unresolved = reports.filter((r) =>
+      ['pending', 'verified', 'in_progress'].includes(r.status)
+    ).length;
     const resolved = reports.filter((r) => r.status === 'resolved').length;
     const critical = reports.filter((r) => ['critical', 'high'].includes(r.ml_severity)).length;
 
@@ -276,7 +605,11 @@ export function GovernmentDashboard() {
       .map((h) => ({
         ...h,
         priority:
-          h.unresolved >= 10 || h.critical >= 5 ? 'Immediate intervention' : h.unresolved >= 5 ? 'Deploy rapid response team' : 'Routine monitoring',
+          h.unresolved >= 10 || h.critical >= 5
+            ? 'Immediate intervention'
+            : h.unresolved >= 5
+              ? 'Deploy rapid response team'
+              : 'Routine monitoring',
       }));
 
     return {
@@ -302,202 +635,317 @@ export function GovernmentDashboard() {
     };
   }, [reports, levelConfig]);
 
-  if (loading) {
-    return (
-      <AppShell>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <div className="text-center">
-            <svg className="animate-spin h-14 w-14 text-teal-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.37 0 0 5.37 0 12h4zm2 5.29A7.96 7.96 0 014 12H0c0 3.04 1.14 5.82 3 7.94l3-2.65z"></path>
-            </svg>
-            <p className="text-slate-700 font-semibold">Loading governance intelligence dashboard...</p>
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
-
   return (
     <AppShell>
-      <div className="dashboard-shell">
-        <div className="dashboard-content space-y-8">
-          <div className="dashboard-hero p-8 md:p-10">
-            <p className="text-emerald-100 uppercase tracking-[0.2em] text-xs mb-3">Government Command Dashboard</p>
-            <h1 className="text-3xl md:text-5xl font-bold mb-3">{levelConfig.title}</h1>
-            <p className="text-emerald-50 max-w-3xl">{levelConfig.subtitle}</p>
-          </div>
+      {loading ? (
+        <GovernmentDashboardSkeleton />
+      ) : (
+        <div className="space-y-6 animate-fade-up min-w-0">
+          <PageHeader
+            eyebrow={levelConfig.title}
+            title="Government Command Dashboard"
+            subtitle={levelConfig.subtitle}
+          />
 
           {error && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-700 font-medium">
-              {error}
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#F7BEBA] bg-[#FEE4E2] px-4 py-3 text-sm text-[#B42318]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
             </div>
           )}
 
-          <div className="dashboard-panel p-5">
-            <div className="flex flex-wrap gap-3">
-              {allowedLevels.map((level) => (
-                <button
-                  key={level}
-                  onClick={() => setActiveLevel(level)}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${
-                    activeLevel === level ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  {GOVERNANCE_LEVELS[level].title}
-                </button>
-              ))}
-            </div>
+          {levelTabs.length > 1 && (
+            <SegmentedTabs
+              tabs={levelTabs}
+              value={activeLevel}
+              onChange={setActiveLevel}
+              ariaLabel="Governance view level"
+            />
+          )}
+
+          {/* 5 KPI StatCards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            <StatCard label="Total cases" value={analytics.totals.total} icon={BarChart3} />
+            <StatCard label="Unresolved" value={analytics.totals.unresolved} icon={Clock} />
+            <StatCard label="Resolved" value={analytics.totals.resolved} icon={CheckCircle2} />
+            <StatCard
+              label="High priority"
+              value={analytics.totals.critical}
+              icon={AlertTriangle}
+            />
+            <StatCard
+              label="Hotspots"
+              value={analytics.totals.hotspotCount}
+              icon={MapPin}
+            />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
-            {[
-              { label: 'Total Cases', value: analytics.totals.total, color: 'bg-slate-900 text-white' },
-              { label: 'Unresolved Cases', value: analytics.totals.unresolved, color: 'bg-amber-100 text-amber-800' },
-              { label: 'Resolved Cases', value: analytics.totals.resolved, color: 'bg-emerald-100 text-emerald-800' },
-              { label: 'High/Critical Cases', value: analytics.totals.critical, color: 'bg-rose-100 text-rose-800' },
-              { label: 'Detected Hotspots', value: analytics.totals.hotspotCount, color: 'bg-cyan-100 text-cyan-800' },
-            ].map((kpi) => (
-              <div key={kpi.label} className="dashboard-panel p-5">
-                <p className="text-xs uppercase tracking-wider text-slate-500 mb-2">{kpi.label}</p>
-                <p className={`inline-flex px-3 py-1 rounded-full text-2xl font-bold ${kpi.color}`}>{kpi.value}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            <div className="xl:col-span-2 dashboard-panel p-5">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold text-slate-900">Hotspot Map</h2>
-                <p className="text-xs text-slate-500">
-                  {IS_OFFLINE_MODE
-                    ? 'Map source: Local Offline Grid Canvas (live OpenStreetMap disabled)'
-                    : 'Map source: OpenStreetMap (free public tiles)'}
-                </p>
-              </div>
-              <div className="rounded-xl overflow-hidden border border-slate-200">
-                <MapContainer center={INDIA_CENTER} zoom={INDIA_ZOOM} style={{ height: '430px', width: '100%' }}>
-                  {IS_OFFLINE_MODE ? (
-                    <OfflineGridTileLayer />
-                  ) : (
-                    // Live OpenStreetMap tile layer:
-                    <TileLayer
-                      attribution='&copy; OpenStreetMap contributors'
-                      url='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-                    />
-                  )}
-                  {analytics.hotspots.map((hotspot) => (
-                    <CircleMarker
-                      key={hotspot.key}
-                      center={[hotspot.latitude, hotspot.longitude]}
-                      radius={getRadius(hotspot.count)}
-                      pathOptions={{
-                        color: getCircleColor(hotspot.count),
-                        fillColor: getCircleColor(hotspot.count),
-                        fillOpacity: 0.55,
-                        weight: 1,
-                      }}
-                    >
-                      <Popup>
-                        <div className="space-y-1">
-                          <p className="font-semibold text-slate-900">{hotspot.latestAddress}</p>
-                          <p className="text-sm">Cases: {hotspot.count}</p>
-                          <p className="text-sm">Unresolved: {hotspot.unresolved}</p>
-                          <p className="text-sm">High/Critical: {hotspot.critical}</p>
-                          <p className="text-sm">Avg Litter Score: {hotspot.avgLitterScore.toFixed(1)}%</p>
-                        </div>
-                      </Popup>
-                    </CircleMarker>
-                  ))}
-                </MapContainer>
-              </div>
-            </div>
-
-            <div className="dashboard-panel p-5">
-              <h2 className="text-xl font-bold text-slate-900 mb-4">Status Distribution</h2>
-              <div className="space-y-3">
-                {Object.entries(analytics.statusBreakdown).map(([status, count]) => (
-                  <div key={status} className="flex items-center justify-between border border-slate-200 rounded-xl px-3 py-2">
-                    <span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusColors[status] || 'bg-slate-100 text-slate-700'}`}>
-                      {status.replace('_', ' ')}
-                    </span>
-                    <span className="text-lg font-bold text-slate-900">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div className="dashboard-panel p-5">
-              <h2 className="text-xl font-bold text-slate-900 mb-4">Case Trend (Recent Months)</h2>
-              <div className="space-y-3">
-                {analytics.monthlySeries.map((point) => (
-                  <div key={point.label}>
-                    <div className="flex items-center justify-between text-sm text-slate-600 mb-1">
-                      <span>{point.label}</span>
-                      <span>{point.count} cases</span>
-                    </div>
-                    <div className="h-3 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-teal-500 to-cyan-500"
-                        style={{ width: `${(point.count / analytics.maxMonthly) * 100}%` }}
+          {/* Hotspot Map + Status Distribution */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 min-w-0">
+            <Card className="xl:col-span-2 min-w-0">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <CardTitle>Hotspot Map</CardTitle>
+                  <p className="text-xs text-muted">
+                    {IS_OFFLINE_MODE
+                      ? 'Offline grid tiles (live OpenStreetMap disabled)'
+                      : 'OpenStreetMap'}
+                  </p>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 min-w-0">
+                <div className="h-[320px] md:h-[440px] w-full min-w-0 rounded-xl overflow-hidden border border-edge bg-subtle">
+                  <MapContainer
+                    center={INDIA_CENTER}
+                    zoom={INDIA_ZOOM}
+                    className="h-full w-full"
+                  >
+                    <MapResizeHandler />
+                    {IS_OFFLINE_MODE ? (
+                      <OfflineGridTileLayer />
+                    ) : (
+                      <TileLayer
+                        attribution="&copy; OpenStreetMap contributors"
+                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                       />
-                    </div>
+                    )}
+                    {analytics.hotspots.map((hotspot) => (
+                      <CircleMarker
+                        key={hotspot.key}
+                        center={[hotspot.latitude, hotspot.longitude]}
+                        radius={getRadius(hotspot.count)}
+                        pathOptions={{
+                          color: getCircleColor(hotspot.count),
+                          fillColor: getCircleColor(hotspot.count),
+                          fillOpacity: 0.65,
+                          weight: 1.5,
+                        }}
+                      >
+                        <Popup>
+                          <div className="space-y-1 text-ink font-sans min-w-[180px]">
+                            <p className="font-semibold text-xs text-ink">
+                              {hotspot.latestAddress}
+                            </p>
+                            <p className="text-xs text-muted tabular-nums">
+                              Cases: <span className="font-semibold text-ink">{hotspot.count}</span>
+                            </p>
+                            <p className="text-xs text-muted tabular-nums">
+                              Unresolved:{' '}
+                              <span className="font-semibold text-ink">{hotspot.unresolved}</span>
+                            </p>
+                            <p className="text-xs text-muted tabular-nums">
+                              High/Critical:{' '}
+                              <span className="font-semibold text-ink">{hotspot.critical}</span>
+                            </p>
+                            <p className="text-xs text-muted tabular-nums">
+                              Avg Litter:{' '}
+                              <span className="font-semibold text-ink">
+                                {hotspot.avgLitterScore.toFixed(1)}%
+                              </span>
+                            </p>
+                          </div>
+                        </Popup>
+                      </CircleMarker>
+                    ))}
+                  </MapContainer>
+                </div>
+
+                {/* Clean severity legend */}
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
+                  <div className="flex flex-wrap items-center gap-4">
+                    {[
+                      { label: '1–3 cases', color: '#0E3B2C' },
+                      { label: '4–7 cases', color: '#8A5A00' },
+                      { label: '8–14 cases', color: '#9F3A0E' },
+                      { label: '15+ cases', color: '#B42318' },
+                    ].map((item) => (
+                      <span key={item.label} className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span>{item.label}</span>
+                      </span>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
+                  {analytics.hotspots.length === 0 && (
+                    <span>No geotagged reports available for map rendering.</span>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-            <div className="dashboard-panel p-5">
-              <h2 className="text-xl font-bold text-slate-900 mb-4">Priority Action Queue</h2>
-              <div className="space-y-3">
+            <Card className="min-w-0">
+              <CardHeader>
+                <CardTitle>Status Distribution</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <StatusDonutChart
+                  statusBreakdown={analytics.statusBreakdown}
+                  total={analytics.totals.total}
+                />
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Case Trend Chart + Priority Action Queue */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 min-w-0">
+            <Card className="min-w-0">
+              <CardHeader>
+                <CardTitle>Case Trend (Recent Months)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CaseTrendBarChart
+                  series={analytics.monthlySeries}
+                  maxMonthly={analytics.maxMonthly}
+                />
+              </CardContent>
+            </Card>
+
+            <Card className="min-w-0">
+              <CardHeader>
+                <CardTitle>Priority Action Queue</CardTitle>
+              </CardHeader>
+              <CardContent>
                 {analytics.actionQueue.length === 0 ? (
-                  <p className="text-slate-600">No active hotspots requiring immediate action.</p>
+                  <EmptyState
+                    icon={CheckCircle2}
+                    title="Queue clear"
+                    description="No active hotspots requiring immediate action."
+                  />
                 ) : (
-                  analytics.actionQueue.map((item) => (
-                    <div key={item.key} className="rounded-xl border border-slate-200 p-3 bg-white">
-                      <p className="font-semibold text-slate-900 text-sm">{item.latestAddress}</p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {item.unresolved} unresolved / {item.count} total cases
-                      </p>
-                      <p className="text-xs text-rose-700 mt-1">{item.priority}</p>
-                    </div>
-                  ))
+                  <ul className="space-y-3">
+                    {analytics.actionQueue.map((item) => (
+                      <li
+                        key={item.key}
+                        className="rounded-xl border border-edge bg-paper/60 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-ink truncate">
+                            {item.latestAddress}
+                          </p>
+                          <p className="text-xs text-muted tabular-nums mt-0.5">
+                            {item.unresolved} unresolved &middot;{' '}
+                            {item.priority === 'Immediate intervention'
+                              ? 'Dispatch sanitation supervisor'
+                              : item.priority === 'Deploy rapid response team'
+                                ? 'Assign rapid cleanup crew'
+                                : 'Keep under scheduled ward sweep'}
+                          </p>
+                        </div>
+                        <Badge
+                          tone={PRIORITY_BADGE_TONE[item.priority] || 'forest'}
+                          className="self-start sm:self-center shrink-0"
+                        >
+                          {item.priority}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           </div>
 
-          <div className="dashboard-panel p-5">
-            <h2 className="text-xl font-bold text-slate-900 mb-4">Top Hotspots</h2>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr className="text-left text-slate-500 border-b border-slate-200">
-                    <th className="py-2">Location</th>
-                    <th className="py-2">Total Cases</th>
-                    <th className="py-2">Unresolved</th>
-                    <th className="py-2">High/Critical</th>
-                    <th className="py-2">Avg Litter Score</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analytics.topHotspots.map((hotspot) => (
-                    <tr key={hotspot.key} className="border-b border-slate-100">
-                      <td className="py-2 pr-3 text-slate-800">{hotspot.latestAddress}</td>
-                      <td className="py-2 font-semibold text-slate-900">{hotspot.count}</td>
-                      <td className="py-2">{hotspot.unresolved}</td>
-                      <td className="py-2">{hotspot.critical}</td>
-                      <td className="py-2">{hotspot.avgLitterScore.toFixed(1)}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* Top Hotspots: Table on md+, stacked cards on mobile */}
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle>Top Hotspots</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {analytics.topHotspots.length === 0 ? (
+                <EmptyState
+                  icon={MapPin}
+                  title="No hotspot clusters"
+                  description="No geotagged reports available for map rendering."
+                />
+              ) : (
+                <>
+                  {/* Desktop Table (md+) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-xs uppercase tracking-wider text-muted border-b border-edge">
+                          <th className="py-2.5 pr-4 font-semibold">Location</th>
+                          <th className="py-2.5 px-3 font-semibold text-right">Total Cases</th>
+                          <th className="py-2.5 px-3 font-semibold text-right">Unresolved</th>
+                          <th className="py-2.5 px-3 font-semibold text-right">High/Critical</th>
+                          <th className="py-2.5 pl-3 font-semibold text-right">Avg Litter Score</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-edge">
+                        {analytics.topHotspots.map((hotspot) => (
+                          <tr key={hotspot.key} className="hover:bg-paper/60 transition-colors">
+                            <td className="py-3 pr-4 font-medium text-ink">
+                              {hotspot.latestAddress}
+                            </td>
+                            <td className="py-3 px-3 text-right font-semibold text-ink tabular-nums">
+                              {hotspot.count}
+                            </td>
+                            <td className="py-3 px-3 text-right text-ink tabular-nums">
+                              {hotspot.unresolved}
+                            </td>
+                            <td className="py-3 px-3 text-right text-ink tabular-nums">
+                              {hotspot.critical}
+                            </td>
+                            <td className="py-3 pl-3 text-right font-semibold text-ink tabular-nums">
+                              {hotspot.avgLitterScore.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile Stacked Cards (< md) */}
+                  <div className="md:hidden space-y-3">
+                    {analytics.topHotspots.map((hotspot) => (
+                      <div
+                        key={hotspot.key}
+                        className="rounded-xl border border-edge bg-paper/60 p-4 space-y-3"
+                      >
+                        <p className="text-sm font-semibold text-ink leading-snug">
+                          {hotspot.latestAddress}
+                        </p>
+                        <dl className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="rounded-lg bg-white border border-edge p-2.5">
+                            <dt className="text-muted">Total cases</dt>
+                            <dd className="font-semibold text-ink tabular-nums mt-0.5">
+                              {hotspot.count}
+                            </dd>
+                          </div>
+                          <div className="rounded-lg bg-white border border-edge p-2.5">
+                            <dt className="text-muted">Unresolved</dt>
+                            <dd className="font-semibold text-ink tabular-nums mt-0.5">
+                              {hotspot.unresolved}
+                            </dd>
+                          </div>
+                          <div className="rounded-lg bg-white border border-edge p-2.5">
+                            <dt className="text-muted">High / Critical</dt>
+                            <dd className="font-semibold text-ink tabular-nums mt-0.5">
+                              {hotspot.critical}
+                            </dd>
+                          </div>
+                          <div className="rounded-lg bg-white border border-edge p-2.5">
+                            <dt className="text-muted">Avg litter score</dt>
+                            <dd className="font-semibold text-ink tabular-nums mt-0.5">
+                              {hotspot.avgLitterScore.toFixed(1)}%
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
         </div>
-      </div>
+      )}
     </AppShell>
   );
 }
