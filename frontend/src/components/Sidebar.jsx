@@ -62,9 +62,17 @@ export function Sidebar({
       return [{ label: 'My Assignments', path: '/dashboard/sanitation-worker', icon: Wrench }];
     }
 
-    if (['officer', 'commissioner', 'admin'].includes(user?.role)) {
+    if (user?.role === 'officer') {
       return [
+        { label: 'Officer Console', path: '/dashboard/officer', icon: ShieldCheck },
         { label: 'Gov Dashboard', path: '/dashboard/government', icon: Map },
+      ];
+    }
+
+    if (['commissioner', 'admin'].includes(user?.role)) {
+      const govPath = user.role === 'commissioner' ? '/dashboard/commissioner' : '/dashboard/admin';
+      return [
+        { label: 'Gov Dashboard', path: govPath, icon: Map },
         { label: 'Officer Console', path: '/dashboard/officer', icon: ShieldCheck },
       ];
     }

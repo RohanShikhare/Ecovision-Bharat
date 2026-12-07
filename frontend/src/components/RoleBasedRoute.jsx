@@ -1,5 +1,6 @@
 import { Navigate } from 'react-router-dom';
 import { authService } from '../services/authService';
+import { getRoleHome } from '../lib/roles';
 
 // Component to protect routes by role
 export function RoleBasedRoute({ children, allowedRoles = [] }) {
@@ -23,16 +24,6 @@ export function RoleBasedRoute({ children, allowedRoles = [] }) {
     return children;
   }
 
-  // Map roles to their dashboard routes
-  const roleRoutes = {
-    citizen: '/dashboard/citizen',
-    officer: '/dashboard/government',
-    sanitation_worker: '/dashboard/sanitation-worker',
-    commissioner: '/dashboard/government',
-    admin: '/dashboard/government',
-  };
-
-  // Redirect to user's own dashboard if accessing unauthorized route
-  const userDashboard = roleRoutes[userRole] || '/dashboard/citizen';
-  return <Navigate to={userDashboard} replace />;
+  // Redirect to user's own home route if accessing unauthorized route
+  return <Navigate to={getRoleHome(userRole)} replace />;
 }

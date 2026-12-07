@@ -4,7 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { RoleBasedRoute } from './components/RoleBasedRoute';
 import { Skeleton, ToastProvider } from './components/ui';
 import { authService } from './services/authService';
-import './App.css';
+import { getRoleHome } from './lib/roles';
 
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
 const Signup = lazy(() => import('./pages/Signup').then((m) => ({ default: m.Signup })));
@@ -21,19 +21,10 @@ const GovernmentDashboard = lazy(() =>
 const ReportSubmission = lazy(() => import('./pages/ReportSubmission').then((m) => ({ default: m.ReportSubmission })));
 const ReportsList = lazy(() => import('./pages/ReportsList').then((m) => ({ default: m.ReportsList })));
 
-const ROLE_DASHBOARD_ROUTES = {
-  citizen: '/dashboard/citizen',
-  officer: '/dashboard/officer',
-  sanitation_worker: '/dashboard/sanitation-worker',
-  commissioner: '/dashboard/officer',
-  admin: '/dashboard/admin',
-};
-
 function RoleDashboardRedirect() {
   const user = authService.getStoredUser();
   const userRole = user?.role || localStorage.getItem('userRole') || 'citizen';
-  const target = ROLE_DASHBOARD_ROUTES[userRole] || '/dashboard/citizen';
-  return <Navigate to={target} replace />;
+  return <Navigate to={getRoleHome(userRole)} replace />;
 }
 
 function PageFallback() {

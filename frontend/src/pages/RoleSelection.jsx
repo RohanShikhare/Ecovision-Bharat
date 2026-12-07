@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import {
   AlertCircle,
   ArrowLeft,
@@ -17,9 +16,9 @@ import {
 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { Badge, BrandMark, Button, Card, CardContent, FormField, Input } from '../components/ui';
+import { getRoleHome } from '../lib/roles';
 import { cn } from '../lib/utils';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const IS_OFFLINE_MODE = import.meta.env.VITE_OFFLINE_MODE === 'true';
 
 const ROLES = [
@@ -125,7 +124,7 @@ export function RoleSelection() {
         const updatedUser = { ...user, role: 'citizen' };
         localStorage.setItem('user', JSON.stringify(updatedUser));
         localStorage.setItem('userRole', 'citizen');
-        navigate('/dashboard/citizen');
+        navigate(getRoleHome('citizen'));
         return;
       }
 
@@ -134,28 +133,14 @@ export function RoleSelection() {
         return;
       }
 
-      const token = localStorage.getItem('accessToken');
-      const response = await axios.post(
-        `${API_URL}/auth/verify-role-password`,
-        { role: selectedRole, password },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await authService.verifyRolePassword(selectedRole, password);
 
-      if (response.status === 200) {
-        const updatedUser = { ...user, role: selectedRole };
-        localStorage.setItem('user', JSON.stringify(updatedUser));
-        localStorage.setItem('userRole', selectedRole);
-
-        if (selectedRole === 'officer' || selectedRole === 'commissioner') {
-          navigate('/dashboard/officer');
-        } else if (selectedRole === 'sanitation_worker') {
-          navigate('/dashboard/sanitation-worker');
-        } else if (selectedRole === 'admin') {
-          navigate('/dashboard/admin');
-        }
-      }
+      const updatedUser = { ...user, role: selectedRole };
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      localStorage.setItem('userRole', selectedRole);
+      navigate(getRoleHome(selectedRole));
     } catch (err) {
-      setError(err.response?.data?.error || 'Role verification failed');
+      setError(err.error || 'Role verification failed');
       console.error('Role selection error:', err);
     } finally {
       setLoading(false);

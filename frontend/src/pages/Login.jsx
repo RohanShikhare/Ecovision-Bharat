@@ -15,15 +15,16 @@ import {
 import { authService } from '../services/authService';
 import { AuthLayout } from '../components/AuthLayout';
 import { Button, Card, CardContent, CardFooter, FormField, Input } from '../components/ui';
+import { getRoleHome, ROLE_HOME } from '../lib/roles';
 
 const IS_OFFLINE_MODE = import.meta.env.VITE_OFFLINE_MODE === 'true';
 
 const ROLE_META = {
-  citizen: { label: 'Citizen', icon: User, route: '/dashboard/citizen' },
-  officer: { label: 'Ward Officer', icon: ShieldCheck, route: '/dashboard/officer' },
-  sanitation_worker: { label: 'Sanitation Worker', icon: Wrench, route: '/dashboard/sanitation-worker' },
-  commissioner: { label: 'Commissioner', icon: Building2, route: '/dashboard/commissioner' },
-  admin: { label: 'Admin', icon: Settings, route: '/dashboard/admin' },
+  citizen: { label: 'Citizen', icon: User, route: ROLE_HOME.citizen },
+  officer: { label: 'Ward Officer', icon: ShieldCheck, route: ROLE_HOME.officer },
+  sanitation_worker: { label: 'Sanitation Worker', icon: Wrench, route: ROLE_HOME.sanitation_worker },
+  commissioner: { label: 'Commissioner', icon: Building2, route: ROLE_HOME.commissioner },
+  admin: { label: 'Admin', icon: Settings, route: ROLE_HOME.admin },
 };
 
 export function Login() {
@@ -54,7 +55,7 @@ export function Login() {
           await authService.handleOAuthCallback();
           const user = authService.getStoredUser();
           const userRole = user?.role || 'citizen';
-          navigate(`/dashboard/${userRole}`);
+          navigate(getRoleHome(userRole));
         } catch (err) {
           setError(err.error || 'Authentication failed');
         } finally {
@@ -89,7 +90,7 @@ export function Login() {
       const result = await authService.login(account.email, account.password);
       const role = result?.user?.role || account.role || 'citizen';
       localStorage.setItem('userRole', role);
-      navigate(ROLE_META[role]?.route || `/dashboard/${role}`);
+      navigate(getRoleHome(role));
     } catch (err) {
       setError(err.error || 'Demo login failed');
     } finally {

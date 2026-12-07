@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
-  CheckCircle2,
   ClipboardList,
   Eye,
   FilePlus2,
@@ -12,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
+import { ReportDetailsModal } from '../components/ReportDetailsModal';
 import {
   Badge,
   Button,
@@ -19,14 +19,13 @@ import {
   CardContent,
   EmptyState,
   InfoRow,
-  Modal,
   PageHeader,
   SegmentedTabs,
   SeverityBadge,
   Skeleton,
   StatusBadge,
 } from '../components/ui';
-import { enrichReportsWithAddress, formatPercent, getMlStat } from '../lib/reportUtils';
+import { enrichReportsWithAddress } from '../lib/reportUtils';
 import { reportService } from '../services/reportService';
 
 function ReportsListSkeleton() {
@@ -251,182 +250,17 @@ export function ReportsList() {
         </div>
       )}
 
-      {/* Accessible Details Modal (Radix Dialog) */}
-      <Modal
-        open={showDetailsModal && Boolean(selectedReport)}
+      {/* Accessible Details Modal (shared ReportDetailsModal) */}
+      <ReportDetailsModal
+        open={showDetailsModal}
         onOpenChange={(nextOpen) => {
           setShowDetailsModal(nextOpen);
           if (!nextOpen) {
             setSelectedReport(null);
           }
         }}
-        title="Report Details"
-        description={selectedReport ? `Submitted ${formatDate(selectedReport.created_at)}` : undefined}
-        size="lg"
-      >
-        {selectedReport && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={selectedReport.status} />
-              {selectedReport.ml_processed && (
-                <SeverityBadge severity={selectedReport.ml_severity} />
-              )}
-            </div>
-
-            {/* Before & After Comparison when after image exists */}
-            {selectedReport.latest_work_order?.completion_image_url ? (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                  Before &amp; after comparison
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted">Before (Reported)</p>
-                    <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-edge bg-subtle">
-                      <img
-                        src={
-                          selectedReport.image_url ||
-                          selectedReport.photo_url ||
-                          '/placeholder-image.svg'
-                        }
-                        alt="Before cleanup"
-                        onError={(e) => {
-                          e.currentTarget.src = '/placeholder-image.svg';
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-[#1F633B]">
-                      After ({selectedReport.status === 'resolved' ? 'Resolved' : 'Worker proof'})
-                    </p>
-                    <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#BBE0C9] bg-subtle">
-                      <img
-                        src={selectedReport.latest_work_order.completion_image_url}
-                        alt="After cleanup"
-                        onError={(e) => {
-                          e.currentTarget.src = '/placeholder-after.svg';
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="aspect-[4/3] max-h-72 w-full overflow-hidden rounded-xl border border-edge bg-subtle">
-                <img
-                  src={
-                    selectedReport.image_url ||
-                    selectedReport.photo_url ||
-                    '/placeholder-image.svg'
-                  }
-                  alt="Waste report"
-                  onError={(e) => {
-                    e.currentTarget.src = '/placeholder-image.svg';
-                  }}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Description
-              </p>
-              <p className="text-sm text-ink leading-relaxed">{selectedReport.description}</p>
-            </div>
-
-            <div className="rounded-xl border border-edge bg-paper/60 p-4 space-y-2.5">
-              <InfoRow
-                icon={MapPin}
-                label="Location"
-                value={selectedReport.location_name || selectedReport.address || 'N/A'}
-              />
-              <InfoRow
-                icon={Calendar}
-                label="Submitted"
-                value={formatDate(selectedReport.created_at)}
-              />
-              {selectedReport.resolved_at && (
-                <InfoRow
-                  icon={CheckCircle2}
-                  label="Resolved"
-                  value={formatDate(selectedReport.resolved_at)}
-                />
-              )}
-            </div>
-
-            {selectedReport.latest_work_order && (
-              <div className="rounded-xl border border-edge bg-paper/60 p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                    Latest work order
-                  </p>
-                  <StatusBadge status={selectedReport.latest_work_order.status} />
-                </div>
-                {selectedReport.latest_work_order.completion_notes && (
-                  <p className="text-sm text-ink">
-                    {selectedReport.latest_work_order.completion_notes}
-                  </p>
-                )}
-                {selectedReport.latest_work_order.completed_at && (
-                  <p className="text-xs text-muted tabular-nums">
-                    Completed: {formatDate(selectedReport.latest_work_order.completed_at)}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {selectedReport.ml_processed && (
-              <div className="rounded-xl border border-edge bg-forest-tint/40 p-4 space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                  AI Detection Summary
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-sm">
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Detected Objects</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {selectedReport.trash_count ?? 0}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Litter Score</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {formatPercent(selectedReport.scene_litter_score, true)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Confidence</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {formatPercent(selectedReport.trash_confidence, true)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Hotspot</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {formatPercent(getMlStat(selectedReport, 'hotspot'))}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Hybrid Score</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {formatPercent(getMlStat(selectedReport, 'hybrid_score'), true)}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-white border border-edge p-3">
-                    <p className="text-xs text-muted">Coverage</p>
-                    <p className="font-semibold text-ink tabular-nums mt-0.5">
-                      {formatPercent(getMlStat(selectedReport, 'coverage'))}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
+        report={selectedReport}
+      />
     </AppShell>
   );
 }

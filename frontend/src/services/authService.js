@@ -120,6 +120,27 @@ export const authService = {
     }
   },
 
+  async verifyRolePassword(role, password) {
+    try {
+      const token = localStorage.getItem('accessToken');
+      if (!token) {
+        throw { error: 'Not authenticated' };
+      }
+      const response = await axios.post(
+        `${API_URL}/auth/verify-role-password`,
+        { role, password },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || error || { error: 'Role verification failed' };
+    }
+  },
+
   async getProfile() {
     try {
       const token = localStorage.getItem('accessToken');
