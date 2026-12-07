@@ -70,17 +70,20 @@ export function FileDropzone({
         </div>
         <span className="text-sm font-semibold text-ink">{label}</span>
         <span className="text-xs text-muted mt-1">{hint}</span>
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="file"
-          accept={accept}
-          capture={capture}
-          disabled={disabled}
-          onChange={(e) => handleFiles(e.target.files)}
-          className="sr-only"
-        />
       </div>
+
+      <input
+        ref={inputRef}
+        id={inputId}
+        type="file"
+        accept={accept}
+        capture={capture}
+        disabled={disabled}
+        aria-label={label}
+        tabIndex={-1}
+        onChange={(e) => handleFiles(e.target.files)}
+        className="sr-only"
+      />
 
       {previewUrl && (
         <div className="relative rounded-2xl overflow-hidden border border-edge bg-white">

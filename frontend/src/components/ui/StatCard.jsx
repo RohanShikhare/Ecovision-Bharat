@@ -6,7 +6,7 @@ export function StatCard({ label, value, suffix, icon: Icon, hint, className }) 
     <Card className={cn('p-5', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted truncate">
+          <p className="text-xs font-medium uppercase tracking-wider text-muted leading-snug">
             {label}
           </p>
           <div className="mt-2.5 flex items-baseline gap-1 flex-wrap">
