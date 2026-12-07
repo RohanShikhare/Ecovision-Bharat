@@ -1,9 +1,84 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Eye,
+  MapPin,
+  ShieldCheck,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
 import { AppShell } from '../components/AppShell';
-import { reportService } from '../services/reportService';
+import { ReportDetailsModal } from '../components/ReportDetailsModal';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  FormField,
+  InfoRow,
+  Modal,
+  PageHeader,
+  SegmentedTabs,
+  Select,
+  SeverityBadge,
+  Skeleton,
+  StatCard,
+  StatusBadge,
+  Textarea,
+  useToast,
+} from '../components/ui';
+import { enrichReportsWithAddress, formatPercent, getMlStat } from '../lib/reportUtils';
+import { officerService } from '../services/officerService';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+function formatReportRef(id) {
+  const raw = String(id || '').trim();
+  if (!raw) return 'Report';
+  const parts = raw.split('-').filter(Boolean);
+  if (parts[0] === 'rep' && parts.length >= 2) {
+    return `${parts[0]}-${parts[1]}`;
+  }
+  return parts[0] || raw.slice(0, 8);
+}
+
+function clampPct(value, assumeUnitScale = false) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return 0;
+  const num = Number(value);
+  const pct = assumeUnitScale && num <= 1 ? num * 100 : num;
+  return Math.max(0, Math.min(100, pct));
+}
+
+function OfficerDashboardSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div className="pb-6 border-b border-edge space-y-2">
+        <Skeleton className="h-3 w-32" />
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+      <Skeleton className="h-12 w-full" />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <Skeleton className="h-96 w-full" />
+        <Skeleton className="h-96 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    </div>
+  );
+}
 
 export function OfficerDashboard() {
   const [stats, setStats] = useState({
@@ -17,101 +92,80 @@ export function OfficerDashboard() {
   });
 
   const [reports, setReports] = useState([]);
-  const [filteredReports, setFilteredReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('pending');
+  const [sortBy, setSortBy] = useState('severity');
+  const [sortOrder, setSortOrder] = useState('desc');
+
+  // Modals & action states
   const [selectedReport, setSelectedReport] = useState(null);
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [verificationNotes, setVerificationNotes] = useState('');
-  const [verifying, setVerifying] = useState(false);
-  const [sortBy, setSortBy] = useState('severity'); // 'severity', 'score', 'date'
-  const [sortOrder, setSortOrder] = useState('desc'); // 'asc', 'desc'
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+
+  const [reviewModal, setReviewModal] = useState({ open: false, report: null, mode: 'verify' });
+  const [reviewComments, setReviewComments] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const [resolveModalReport, setResolveModalReport] = useState(null);
+  const [resolveComments, setResolveComments] = useState('');
+  const [submittingResolve, setSubmittingResolve] = useState(false);
+
   const [workers, setWorkers] = useState([]);
   const [selectedWorkerByReport, setSelectedWorkerByReport] = useState({});
   const [actionLoadingByReport, setActionLoadingByReport] = useState({});
+  const { toast } = useToast();
 
-  const isCoordinateAddress = (value) => {
-    if (typeof value !== 'string') return false;
-    return /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/.test(value);
-  };
+  const refreshDashboard = useCallback(async () => {
+    const [statsData, reportsData] = await Promise.all([
+      officerService.getDashboardStats(),
+      officerService.getAllReports(),
+    ]);
+    const enriched = await enrichReportsWithAddress(reportsData);
+    setStats(statsData);
+    setReports(enriched);
+  }, []);
 
-  const enrichReportsWithAddress = async (items) => {
-    return Promise.all(
-      (items || []).map(async (report) => {
-        const currentAddress = report.location_name || report.address || '';
-        const needsReverseGeocoding = (!currentAddress || isCoordinateAddress(currentAddress)) && report.latitude && report.longitude;
-
-        if (!needsReverseGeocoding) {
-          return report;
-        }
-
-        const resolvedAddress = await reportService.reverseGeocode(report.latitude, report.longitude);
-        return {
-          ...report,
-          location_name: resolvedAddress || currentAddress || 'Address unavailable',
-        };
-      })
-    );
-  };
-
-  // Fetch dashboard stats and reports
   useEffect(() => {
-    const fetchData = async () => {
+    let active = true;
+
+    const loadInitial = async () => {
       try {
         setLoading(true);
-        const token = localStorage.getItem('accessToken');
-
-        // Fetch stats
-        const statsRes = await axios.get(`${API_URL}/officers/dashboard-stats`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setStats(statsRes.data.stats);
-
-        // Fetch all reports
-        const reportsRes = await axios.get(`${API_URL}/officers/all-reports`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const reportsWithAddress = await enrichReportsWithAddress(reportsRes.data.reports);
-        setReports(reportsWithAddress);
-        applyFilter(reportsWithAddress, filter);
-
-        const workersRes = await axios.get(`${API_URL}/officers/workers`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setWorkers(workersRes.data.workers || []);
+        setError('');
+        const [statsData, reportsData, workersData] = await Promise.all([
+          officerService.getDashboardStats(),
+          officerService.getAllReports(),
+          officerService.getWorkers(),
+        ]);
+        const enriched = await enrichReportsWithAddress(reportsData);
+        if (!active) return;
+        setStats(statsData);
+        setReports(enriched);
+        setWorkers(workersData);
       } catch (err) {
-        setError(err.response?.data?.error || 'Failed to load dashboard');
+        if (!active) return;
+        setError(err?.error || 'Failed to load officer dashboard');
         console.error('Dashboard error:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    fetchData();
+    loadInitial();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Re-apply sort when sortBy or sortOrder changes
-  useEffect(() => {
-    applyFilter(reports, filter);
-  }, [sortBy, sortOrder]);
+  const filteredReports = useMemo(() => {
+    const list =
+      filter === 'all' ? reports : reports.filter((r) => r.status === filter);
+    const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
 
-  // Apply filter and sort
-  const applyFilter = (data, filterValue) => {
-    let filtered;
-    if (filterValue === 'all') {
-      filtered = data;
-    } else {
-      filtered = data.filter((r) => r.status === filterValue);
-    }
-
-    // Apply sorting
-    const sorted = [...filtered].sort((a, b) => {
-      let aVal, bVal;
-
+    return [...list].sort((a, b) => {
+      let aVal = 0;
+      let bVal = 0;
       if (sortBy === 'severity') {
-        // Severity order: critical > high > medium > low
-        const severityOrder = { critical: 4, high: 3, medium: 2, low: 1 };
         aVal = severityOrder[a.ml_severity] || 0;
         bVal = severityOrder[b.ml_severity] || 0;
       } else if (sortBy === 'score') {
@@ -121,162 +175,118 @@ export function OfficerDashboard() {
         aVal = a.trash_count || 0;
         bVal = b.trash_count || 0;
       } else {
-        // date
-        aVal = new Date(a.created_at);
-        bVal = new Date(b.created_at);
+        aVal = new Date(a.created_at).getTime() || 0;
+        bVal = new Date(b.created_at).getTime() || 0;
       }
-
       return sortOrder === 'desc' ? bVal - aVal : aVal - bVal;
     });
+  }, [reports, filter, sortBy, sortOrder]);
 
-    setFilteredReports(sorted);
+  const filterTabs = useMemo(
+    () => [
+      { value: 'all', label: 'All', count: reports.length },
+      {
+        value: 'pending',
+        label: 'Pending',
+        count: reports.filter((r) => r.status === 'pending').length,
+      },
+      {
+        value: 'verified',
+        label: 'Verified',
+        count: reports.filter((r) => r.status === 'verified').length,
+      },
+      {
+        value: 'in_progress',
+        label: 'In progress',
+        count: reports.filter((r) => r.status === 'in_progress').length,
+      },
+      {
+        value: 'resolved',
+        label: 'Resolved',
+        count: reports.filter((r) => r.status === 'resolved').length,
+      },
+    ],
+    [reports]
+  );
+
+  const openReviewModal = (report, mode) => {
+    setReviewComments(mode === 'reject' ? 'Rejected by officer' : '');
+    setReviewModal({ open: true, report, mode });
   };
 
-  const handleFilterChange = (newFilter) => {
-    setFilter(newFilter);
-    applyFilter(reports, newFilter);
-  };
-
-  // Verify report
-  const handleVerifyReport = async (reportId, verified) => {
+  const handleReviewSubmit = async (verified) => {
+    const target = reviewModal.report;
+    if (!target) return;
     try {
-      setVerifying(true);
-      const token = localStorage.getItem('accessToken');
-
-      await axios.post(
-        `${API_URL}/officers/${reportId}/verify`,
-        {
-          verified,
-          comments: verificationNotes,
-        },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-
-      // Refresh data
-      setShowVerificationModal(false);
-      setVerificationNotes('');
-      setSelectedReport(null);
-
-      // Re-fetch reports and stats
-      const reportsRes = await axios.get(`${API_URL}/officers/all-reports`, {
-        headers: { Authorization: `Bearer ${token}` },
+      setError('');
+      setSubmittingReview(true);
+      await officerService.verifyReport(target.id, verified, reviewComments);
+      setReviewModal({ open: false, report: null, mode: 'verify' });
+      setReviewComments('');
+      await refreshDashboard();
+      toast({
+        title: verified ? 'Report verified' : 'Report rejected',
+        description: `Report #${formatReportRef(target.id)} marked as ${verified ? 'verified' : 'rejected'}.`,
+        variant: 'success',
       });
-      const reportsWithAddress = await enrichReportsWithAddress(reportsRes.data.reports);
-      setReports(reportsWithAddress);
-      applyFilter(reportsWithAddress, filter);
-
-      // Re-fetch stats
-      const statsRes = await axios.get(`${API_URL}/officers/dashboard-stats`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setStats(statsRes.data.stats);
     } catch (err) {
-      setError(err.response?.data?.error || 'Verification failed');
+      setError(err?.error || 'Verification failed');
     } finally {
-      setVerifying(false);
+      setSubmittingReview(false);
     }
-  };
-
-  // Update report status
-  const handleUpdateStatus = async (reportId, newStatus, notes) => {
-    try {
-      const token = localStorage.getItem('accessToken');
-
-      await axios.patch(
-        `${API_URL}/officers/${reportId}/status`,
-        {
-          status: newStatus,
-          comments: notes,
-        },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-
-      // Refresh data
-      const reportsRes = await axios.get(`${API_URL}/officers/all-reports`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const reportsWithAddress = await enrichReportsWithAddress(reportsRes.data.reports);
-      setReports(reportsWithAddress);
-      applyFilter(reportsWithAddress, filter);
-    } catch (err) {
-      setError(err.response?.data?.error || 'Status update failed');
-    }
-  };
-
-  const refreshDashboard = async () => {
-    const token = localStorage.getItem('accessToken');
-
-    const reportsRes = await axios.get(`${API_URL}/officers/all-reports`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const reportsWithAddress = await enrichReportsWithAddress(reportsRes.data.reports);
-    setReports(reportsWithAddress);
-    applyFilter(reportsWithAddress, filter);
-
-    const statsRes = await axios.get(`${API_URL}/officers/dashboard-stats`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    setStats(statsRes.data.stats);
   };
 
   const handleAssignWorker = async (reportId) => {
+    const workerId = selectedWorkerByReport[reportId];
+    if (!workerId) {
+      setError('Please select a sanitation worker before assignment.');
+      return;
+    }
     try {
-      const workerId = selectedWorkerByReport[reportId];
-      if (!workerId) {
-        setError('Please select a sanitation worker before assignment.');
-        return;
-      }
-
+      setError('');
       setActionLoadingByReport((prev) => ({ ...prev, [reportId]: true }));
-      await reportService.assignWorker(reportId, workerId, 'Assigned from officer dashboard');
+      await officerService.assignWorker(reportId, workerId, 'Assigned from officer dashboard');
       await refreshDashboard();
-    } catch (err) {
-      console.error('Assign worker failed:', {
-        error: err,
-        response: err?.response?.data,
-        status: err?.response?.status,
+      toast({
+        title: 'Worker assigned',
+        description: `Sanitation worker assigned to #${formatReportRef(reportId)}.`,
+        variant: 'success',
       });
-      setError(err.error || err.response?.data?.error || 'Worker assignment failed');
-    } finally {
-      setActionLoadingByReport((prev) => ({ ...prev, [reportId]: false }));
-    }
-  };
-
-  const handleResolveWithAfterImage = async (reportId) => {
-    try {
-      setActionLoadingByReport((prev) => ({ ...prev, [reportId]: true }));
-      await reportService.resolveAfterWorkerCompletion(reportId, 'Resolved after comparing before/after images');
-      await refreshDashboard();
     } catch (err) {
-      setError(err.error || err.response?.data?.error || 'Resolve action failed');
+      setError(err?.error || 'Worker assignment failed');
     } finally {
       setActionLoadingByReport((prev) => ({ ...prev, [reportId]: false }));
     }
   };
 
-  const getStatusBadge = (status) => {
-    const badges = {
-      pending: { bg: 'bg-yellow-100', text: 'text-yellow-800', label: '⏳ Pending' },
-      verified: { bg: 'bg-blue-100', text: 'text-blue-800', label: '✓ Verified' },
-      in_progress: { bg: 'bg-purple-100', text: 'text-purple-800', label: '🔨 In Progress' },
-      resolved: { bg: 'bg-green-100', text: 'text-green-800', label: '✓ Resolved' },
-      rejected: { bg: 'bg-red-100', text: 'text-red-800', label: '✗ Rejected' },
-    };
-
-    const badge = badges[status] || badges.pending;
-    return (
-      <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${badge.bg} ${badge.text}`}>
-        {badge.label}
-      </span>
-    );
+  const handleConfirmResolve = async () => {
+    if (!resolveModalReport) return;
+    try {
+      setError('');
+      setSubmittingResolve(true);
+      await officerService.resolveFromWorker(
+        resolveModalReport.id,
+        resolveComments || 'Resolved after comparing before/after images'
+      );
+      const resolvedRef = formatReportRef(resolveModalReport.id);
+      setResolveModalReport(null);
+      setResolveComments('');
+      await refreshDashboard();
+      toast({
+        title: 'Report resolved',
+        description: `Report #${resolvedRef} resolved and citizen notified.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      setError(err?.error || 'Resolve action failed');
+    } finally {
+      setSubmittingResolve(false);
+    }
   };
 
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-US', {
+    if (!date) return 'N/A';
+    return new Date(date).toLocaleDateString('en-IN', {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -284,440 +294,572 @@ export function OfficerDashboard() {
     });
   };
 
-  const getMlStat = (report, key) => {
-    return report?.ml_analysis?.stats?.[key] ?? null;
-  };
-
-  const formatPercent = (value, assumeUnitScale = false) => {
-    if (value === null || value === undefined || Number.isNaN(Number(value))) return 'N/A';
-    const numeric = Number(value);
-    const normalized = assumeUnitScale && numeric <= 1 ? numeric * 100 : numeric;
-    return `${normalized.toFixed(1)}%`;
-  };
-
-  if (loading) {
-    return (
-      <AppShell>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <div className="text-center space-y-6">
-            <div className="inline-flex items-center justify-center">
-              <svg className="animate-spin h-16 w-16 text-teal-600" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-            </div>
-            <div>
-              <p className="text-slate-700 font-bold text-lg">Loading Officer Dashboard</p>
-              <p className="text-slate-500 text-sm mt-2">Fetching reports and statistics...</p>
-            </div>
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
-
   return (
     <AppShell>
-      <div className="dashboard-shell">
-        <div className="dashboard-content">
-          {/* Header */}
-          <div className="dashboard-hero mb-12 p-10 relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10">
-              <div className="absolute top-0 right-0 w-96 h-96 bg-white rounded-full -mr-48 -mt-48"></div>
-            </div>
-            <div className="relative flex items-center justify-between">
-              <div>
-                <h1 className="text-5xl font-bold mb-3 tracking-tight">👮 Ward Officer Dashboard</h1>
-                <p className="text-emerald-50 flex items-center gap-3 text-lg">
-                  <span className="inline-flex items-center justify-center w-8 h-8 bg-white bg-opacity-20 rounded-full">🎯</span>
-                  <span>Powered by Advanced AI • Manage and verify waste reports from your ward</span>
-                </p>
-              </div>
-              <div className="text-8xl opacity-10">🏛️</div>
-            </div>
-          </div>
+      {loading ? (
+        <OfficerDashboardSkeleton />
+      ) : (
+        <div className="space-y-6 animate-fade-up">
+          <PageHeader
+            eyebrow="Ward officer console"
+            title="Ward Officer Dashboard"
+            subtitle="Review AI-prioritized waste reports, verify complaints, assign sanitation workers, and resolve cleanups."
+          />
 
-          {/* Error Alert */}
           {error && (
-            <div className="mb-8 p-5 bg-gradient-to-r from-red-50 to-rose-50 border-2 border-red-200 rounded-xl shadow-sm">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">⚠️</span>
-                <p className="text-sm font-semibold text-red-800">{error}</p>
-              </div>
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#F7BEBA] bg-[#FEE4E2] px-4 py-3 text-sm text-[#B42318]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
             </div>
           )}
 
-          {/* Statistics Cards */}
-          <div className="mb-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[
-              { label: 'Total Reports', value: stats.totalReports, icon: '📊', bg: 'from-teal-500 to-cyan-600', light: 'bg-gradient-to-br from-teal-50 to-cyan-50', border: 'border-teal-200' },
-              { label: 'Pending Review', value: stats.pendingReports, icon: '⏳', bg: 'from-amber-500 to-orange-600', light: 'bg-gradient-to-br from-amber-50 to-orange-50', border: 'border-amber-200' },
-              { label: 'Verified This Week', value: stats.verifiedReports, icon: '✓', bg: 'from-emerald-500 to-green-600', light: 'bg-gradient-to-br from-emerald-50 to-green-50', border: 'border-emerald-200' },
-              { label: 'High Priority', value: stats.highPriorityReports, icon: '🚨', bg: 'from-rose-500 to-red-600', light: 'bg-gradient-to-br from-rose-50 to-red-50', border: 'border-rose-200' },
-            ].map((stat, idx) => (
-              <div key={idx} className={`relative overflow-hidden rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 transform hover:scale-105 ${stat.light} border-2 ${stat.border}`}>
-                <div className={`absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r ${stat.bg}`}></div>
-                <div className="absolute -top-12 -right-12 w-40 h-40 rounded-full opacity-10 bg-gray-400"></div>
-                <div className="p-6 relative z-10">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-slate-600 text-sm font-semibold mb-3 uppercase tracking-wide">{stat.label}</p>
-                      <p className={`text-5xl font-bold bg-gradient-to-r ${stat.bg} bg-clip-text text-transparent`}>{stat.value}</p>
-                    </div>
-                    <div className="text-6xl opacity-40 transform group-hover:scale-110 transition-transform">{stat.icon}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
+          {/* 4 KPI StatCards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Total reports" value={stats.totalReports} icon={BarChart3} />
+            <StatCard label="Pending review" value={stats.pendingReports} icon={Clock} />
+            <StatCard label="Verified reports" value={stats.verifiedReports} icon={ShieldCheck} />
+            <StatCard label="High priority" value={stats.highPriorityReports} icon={AlertTriangle} />
           </div>
 
-          {/* Filter Tabs */}
-          <div className="mb-12 flex gap-3 flex-wrap dashboard-panel p-6">
-            {[
-              { value: 'all', label: 'All', count: reports.length, color: 'from-slate-600 to-slate-700', icon: '📋' },
-              { value: 'pending', label: 'Pending', count: reports.filter((r) => r.status === 'pending').length, color: 'from-amber-600 to-orange-700', icon: '⏳' },
-              { value: 'verified', label: 'Verified', count: reports.filter((r) => r.status === 'verified').length, color: 'from-teal-600 to-cyan-700', icon: '✓' },
-              { value: 'in_progress', label: 'In Progress', count: reports.filter((r) => r.status === 'in_progress').length, color: 'from-violet-600 to-purple-700', icon: '🔨' },
-              { value: 'resolved', label: 'Resolved', count: reports.filter((r) => r.status === 'resolved').length, color: 'from-emerald-600 to-green-700', icon: '✅' },
-            ].map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => handleFilterChange(tab.value)}
-                className={`rounded-xl font-semibold transition-all duration-300 transform flex items-center gap-2 ${
-                  filter === tab.value
-                    ? `bg-gradient-to-r ${tab.color} text-white shadow-lg scale-105 px-6 py-3`
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 px-5 py-2.5'
-                }`}
-              >
-                <span>{tab.icon}</span>
-                <span>{tab.label}</span>
-                <span className={`ml-1 inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
-                  filter === tab.value ? 'bg-white bg-opacity-30 text-white' : 'bg-slate-300 text-slate-700'
-                }`}>
-                  {tab.count}
-                </span>
-              </button>
-            ))}
-          </div>
+          {/* Filter Tabs + Sort Bar */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <SegmentedTabs
+              tabs={filterTabs}
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="Filter officer reports by status"
+            />
 
-          {/* Sorting Controls */}
-          <div className="mb-8 flex gap-4 dashboard-panel p-4 flex-wrap">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-semibold text-slate-700 text-sm">📊 Sort By:</span>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { value: 'severity', label: '🚨 Severity', icon: '' },
-                  { value: 'score', label: '📈 Litter Score', icon: '' },
-                  { value: 'trash_count', label: '🗑️ Objects Count', icon: '' },
-                  { value: 'date', label: '📅 Date', icon: '' },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    onClick={() => setSortBy(option.value)}
-                    className={`px-4 py-2 rounded-lg font-semibold text-sm transition-all duration-200 ${
-                      sortBy === option.value
-                        ? 'bg-gradient-to-r from-teal-500 to-cyan-600 text-white shadow-lg'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')}
-                className={`px-3 py-2 rounded-lg font-semibold text-sm transition-all duration-200 ${
-                  sortOrder === 'desc'
-                    ? 'bg-gradient-to-r from-emerald-500 to-green-600 text-white shadow-lg'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
+            <div className="flex flex-wrap items-end gap-2.5">
+              <FormField label="Sort by" className="min-w-[170px] flex-1 sm:flex-initial">
+                <Select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                >
+                  <option value="severity">Severity</option>
+                  <option value="score">Litter score</option>
+                  <option value="trash_count">Trash count</option>
+                  <option value="date">Date</option>
+                </Select>
+              </FormField>
+
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                aria-label={`Sort order: ${sortOrder === 'desc' ? 'Descending' : 'Ascending'}`}
+                className="shrink-0"
               >
-                {sortOrder === 'desc' ? '⬇️ Descending' : '⬆️ Ascending'}
-              </button>
+                {sortOrder === 'desc' ? (
+                  <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{sortOrder === 'desc' ? 'Descending' : 'Ascending'}</span>
+              </Button>
             </div>
           </div>
 
           {/* Reports Grid */}
           {filteredReports.length === 0 ? (
-            <div className="text-center py-16 bg-gradient-to-br from-slate-50 to-blue-50 rounded-3xl border-2 border-dashed border-slate-300">
-              <div className="text-6xl mb-4">📭</div>
-              <p className="text-xl font-semibold text-slate-600 mb-2">No reports in this category</p>
-              <p className="text-slate-500">Try selecting a different filter to view reports</p>
-            </div>
+            <EmptyState
+              icon={ClipboardList}
+              title="No reports in this filter"
+              description="Try switching to another status tab to review reports."
+              action={
+                filter !== 'all' ? (
+                  <Button variant="secondary" onClick={() => setFilter('all')}>
+                    View all reports
+                  </Button>
+                ) : null
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {filteredReports.map((report) => (
-                <div
-                  key={report.id}
-                  className={`group rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 overflow-hidden border-2 transform hover:scale-105 hover:-translate-y-1 ${
-                    report.ml_severity === 'critical' ? 'border-rose-300 bg-gradient-to-br from-rose-50 to-red-50' :
-                    report.ml_severity === 'high' ? 'border-orange-300 bg-gradient-to-br from-orange-50 to-amber-50' :
-                    report.ml_severity === 'medium' ? 'border-amber-300 bg-gradient-to-br from-amber-50 to-yellow-50' :
-                    report.ml_severity === 'unknown' ? 'border-slate-300 bg-gradient-to-br from-slate-50 to-gray-100' :
-                    'border-emerald-300 bg-gradient-to-br from-emerald-50 to-teal-50'
-                  }`}
-                >
-                  {/* Image */}
-                  <div className="relative h-48 bg-gray-200 overflow-hidden group-hover:opacity-95 transition-opacity">
-                    <img
-                      src={report.image_url || report.photo_url}
-                      alt="Waste"
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                      onError={(e) => {
-                        e.target.src = '/placeholder-image.svg';
-                      }}
-                    />
-                    <div className="absolute top-0 left-0 right-0 bg-gradient-to-b from-black via-black to-transparent opacity-40 group-hover:opacity-50 transition-opacity"></div>
-                    
-                    <div className="absolute top-3 right-3">{getStatusBadge(report.status)}</div>
-                    
-                    {/* ML Severity Badge */}
-                    {report.ml_severity && (
-                      <div className={`absolute top-3 left-3 px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-2 shadow-lg transform group-hover:scale-110 transition-transform ${
-                        report.ml_severity === 'critical' ? 'bg-rose-600' :
-                        report.ml_severity === 'high' ? 'bg-orange-600' :
-                        report.ml_severity === 'medium' ? 'bg-amber-600' :
-                        report.ml_severity === 'unknown' ? 'bg-slate-600' :
-                        'bg-emerald-600'
-                      }`}>
-                        {report.ml_severity === 'critical' && '🔴 CRITICAL'}
-                        {report.ml_severity === 'high' && '🟠 HIGH'}
-                        {report.ml_severity === 'medium' && '🟡 MEDIUM'}
-                        {report.ml_severity === 'unknown' && '⚪ UNKNOWN'}
-                        {report.ml_severity === 'low' && '🟢 LOW'}
-                      </div>
-                    )}
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredReports.map((report) => {
+                const reportRef = formatReportRef(report.id);
+                const fullAddress =
+                  report.location_name || report.address || 'Address unavailable';
+                const confidencePct = clampPct(report.trash_confidence, true);
+                const litterPct = clampPct(report.scene_litter_score, true);
+                const hybridRaw = getMlStat(report, 'hybrid_score');
+                const hotspotRaw = getMlStat(report, 'hotspot');
+                const hybridPct = clampPct(hybridRaw, true);
+                const isBusy = Boolean(actionLoadingByReport[report.id]);
 
-                  {/* Content */}
-                  <div className="p-5 space-y-4">
-                    {/* Description */}
-                    <p className="text-slate-800 font-bold line-clamp-2 text-sm leading-relaxed">{report.description}</p>
-
-                    {/* ML Analysis Summary */}
-                    {report.ml_processed && (
-                      <div className={`p-4 rounded-xl border-2 backdrop-blur-sm ${
-                        report.ml_severity === 'critical' ? 'border-rose-300 bg-rose-50 bg-opacity-70' :
-                        report.ml_severity === 'high' ? 'border-orange-300 bg-orange-50 bg-opacity-70' :
-                        report.ml_severity === 'medium' ? 'border-amber-300 bg-amber-50 bg-opacity-70' :
-                        'border-emerald-300 bg-emerald-50 bg-opacity-70'
-                      }`}>
-                        <div className="text-xs font-bold text-slate-700 mb-3 flex items-center gap-2">🤖 AI Analysis</div>
-                        <div className="space-y-2.5 text-xs">
-                          <div className="flex items-center justify-between bg-white bg-opacity-50 p-2 rounded-lg">
-                            <span className="text-slate-600">Objects Detected:</span>
-                            <span className="font-bold text-slate-900 bg-white px-2.5 py-1 rounded">{report.trash_count}</span>
-                          </div>
-                          <div className="flex items-center justify-between bg-white bg-opacity-50 p-2 rounded-lg">
-                            <span className="text-slate-600">Litter Score:</span>
-                            <span className="font-bold text-slate-900 bg-white px-2.5 py-1 rounded">{(report.scene_litter_score * 100).toFixed(0)}%</span>
-                          </div>
-                          <div className="flex items-center justify-between bg-white bg-opacity-50 p-2 rounded-lg">
-                            <span className="text-slate-600">Hotspot:</span>
-                            <span className="font-bold text-slate-900 bg-white px-2.5 py-1 rounded">{formatPercent(getMlStat(report, 'hotspot'))}</span>
-                          </div>
-                          <div className="flex items-center justify-between bg-white bg-opacity-50 p-2 rounded-lg">
-                            <span className="text-slate-600">Hybrid Score:</span>
-                            <span className="font-bold text-slate-900 bg-white px-2.5 py-1 rounded">{formatPercent(getMlStat(report, 'hybrid_score'), true)}</span>
-                          </div>
-                          <div className="flex items-center justify-between bg-white bg-opacity-50 p-2 rounded-lg">
-                            <span className="text-slate-600">Confidence:</span>
-                            <span className="font-bold text-slate-900 bg-white px-2.5 py-1 rounded">{(report.trash_confidence * 100).toFixed(0)}%</span>
-                          </div>
+                return (
+                  <Card key={report.id} className="overflow-hidden flex flex-col">
+                    {/* Fixed 4:3 image with readable SeverityBadge overlay */}
+                    <div className="relative aspect-[4/3] w-full bg-subtle overflow-hidden border-b border-edge">
+                      <img
+                        src={report.image_url || report.photo_url || '/placeholder-image.svg'}
+                        alt={report.description || 'Waste report'}
+                        loading="lazy"
+                        onError={(e) => {
+                          e.currentTarget.src = '/placeholder-image.svg';
+                        }}
+                        className="w-full h-full object-cover"
+                      />
+                      {report.ml_severity && (
+                        <div className="absolute top-3 left-3 shadow-sm rounded-full">
+                          <SeverityBadge severity={report.ml_severity} />
                         </div>
-                      </div>
-                    )}
-
-                    {report.latest_work_order?.completion_image_url && (
-                      <div className="p-3 rounded-xl border-2 border-emerald-200 bg-emerald-50 bg-opacity-80 space-y-2">
-                        <p className="text-xs font-bold text-emerald-800">Before vs After (Worker Proof)</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <img
-                            src={report.image_url || report.photo_url}
-                            alt="Before cleanup"
-                            className="w-full h-24 object-cover rounded-lg border border-emerald-200"
-                          />
-                          <img
-                            src={report.latest_work_order.completion_image_url}
-                            alt="After cleanup"
-                            className="w-full h-24 object-cover rounded-lg border border-emerald-200"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Location */}
-                    <div className="flex items-start gap-3 text-sm bg-white bg-opacity-40 p-3 rounded-lg">
-                      <span className="text-lg flex-shrink-0">📍</span>
-                      <p className="line-clamp-2 text-slate-700 font-medium">{report.location_name || report.address}</p>
-                    </div>
-
-                    {/* Date & Submitter */}
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="flex items-center gap-2 bg-white bg-opacity-40 p-2.5 rounded-lg">
-                        <span>📅</span>
-                        <p className="text-slate-600 font-medium">{formatDate(report.created_at)}</p>
-                      </div>
-                      <div className="flex items-center gap-2 bg-white bg-opacity-40 p-2.5 rounded-lg">
-                        <span>👤</span>
-                        <p className="text-slate-600 font-medium truncate">ID: {report.user_id.substring(0, 8)}</p>
-                      </div>
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="grid grid-cols-2 gap-3 mt-6 pt-4 border-t-2 border-white border-opacity-30">
-                      {report.status === 'pending' && (
-                        <>
-                          <button
-                            onClick={() => {
-                              setSelectedReport(report);
-                              setShowVerificationModal(true);
-                            }}
-                            className="px-3 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-lg font-bold text-sm transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl"
-                          >
-                            ✓ Verify
-                          </button>
-                          <button
-                            onClick={() => handleUpdateStatus(report.id, 'rejected', 'Rejected by officer')}
-                            className="px-3 py-2.5 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white rounded-lg font-bold text-sm transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl"
-                          >
-                            ✗ Reject
-                          </button>
-                        </>
                       )}
+                    </div>
 
-                      {report.status === 'verified' && (
-                        <>
-                          <select
-                            value={selectedWorkerByReport[report.id] || ''}
-                            onChange={(e) =>
-                              setSelectedWorkerByReport((prev) => ({
-                                ...prev,
-                                [report.id]: e.target.value,
-                              }))
+                    <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div className="space-y-3.5">
+                        {/* Title/Ref + StatusBadge */}
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-sm font-semibold text-ink tabular-nums">
+                            Report #{reportRef}
+                          </h2>
+                          <StatusBadge status={report.status} />
+                        </div>
+
+                        <p className="text-sm text-ink line-clamp-2 leading-relaxed">
+                          {report.description}
+                        </p>
+
+                        {/* Compact AI Analysis definition list with meter bars */}
+                        {report.ml_processed && (
+                          <div className="rounded-xl border border-edge bg-paper/70 p-3.5 space-y-2.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-forest">
+                              AI analysis
+                            </p>
+                            <div className="space-y-2 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-muted">Trash count</span>
+                                <span className="font-semibold text-ink tabular-nums">
+                                  {report.trash_count ?? 0}
+                                </span>
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted">Confidence</span>
+                                  <span className="font-semibold text-ink tabular-nums">
+                                    {confidencePct.toFixed(0)}%
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-edge overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-forest"
+                                    style={{ width: `${confidencePct}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted">Scene litter score</span>
+                                  <span className="font-semibold text-ink tabular-nums">
+                                    {litterPct.toFixed(0)}%
+                                  </span>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-edge overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-leaf"
+                                    style={{ width: `${litterPct}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-muted">Hotspot / Hybrid</span>
+                                  <span className="font-semibold text-ink tabular-nums">
+                                    {formatPercent(hotspotRaw)} / {formatPercent(hybridRaw, true)}
+                                  </span>
+                                </div>
+                                {hybridRaw !== null && (
+                                  <div className="h-1.5 rounded-full bg-edge overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-forest/80"
+                                      style={{ width: `${hybridPct}%` }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {report.latest_work_order?.completion_image_url && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#BBE0C9] bg-[#E1F3E8]/60 px-3 py-2">
+                            <span className="text-xs font-semibold text-[#1F633B]">
+                              After-cleaning proof uploaded
+                            </span>
+                            <Badge tone="green">Ready</Badge>
+                          </div>
+                        )}
+
+                        <div className="space-y-2 pt-1">
+                          <InfoRow
+                            icon={MapPin}
+                            value={<span className="line-clamp-1">{fullAddress}</span>}
+                            title={fullAddress}
+                          />
+                          <InfoRow
+                            icon={Calendar}
+                            value={
+                              <span className="text-xs text-muted tabular-nums">
+                                {formatDate(report.created_at)}
+                              </span>
                             }
-                            className="col-span-2 px-3 py-2.5 rounded-lg border-2 border-violet-200 bg-white text-slate-700 text-sm font-semibold"
-                          >
-                            <option value="">Select sanitation worker</option>
-                            {workers.map((worker) => (
-                              <option key={worker.id} value={worker.id}>
-                                {worker.full_name || worker.email}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            onClick={() => handleAssignWorker(report.id)}
-                            disabled={actionLoadingByReport[report.id]}
-                            className="col-span-2 px-3 py-2.5 bg-gradient-to-r from-violet-500 to-purple-600 hover:from-violet-600 hover:to-purple-700 text-white rounded-lg font-bold text-sm transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl disabled:opacity-60"
-                          >
-                            {actionLoadingByReport[report.id] ? 'Assigning...' : '🧹 Assign Worker'}
-                          </button>
-                        </>
-                      )}
-
-                      {report.status === 'in_progress' && report.latest_work_order?.completion_image_url && (
-                        <button
-                          onClick={() => handleResolveWithAfterImage(report.id)}
-                          disabled={actionLoadingByReport[report.id]}
-                          className="col-span-2 px-3 py-2.5 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-bold text-sm transition-all duration-200 transform hover:scale-105 shadow-lg hover:shadow-xl disabled:opacity-60"
-                        >
-                          {actionLoadingByReport[report.id] ? 'Resolving...' : '✓ Compare & Resolve'}
-                        </button>
-                      )}
-
-                      {report.status === 'in_progress' && !report.latest_work_order?.completion_image_url && (
-                        <div className="col-span-2 px-3 py-2.5 bg-amber-100 text-amber-800 rounded-lg font-bold text-sm text-center">
-                          Waiting for worker to upload after-cleaning photo
+                          />
                         </div>
-                      )}
+                      </div>
 
-                      {['verified', 'in_progress', 'resolved'].includes(report.status) && (
-                        <button className="col-span-2 px-3 py-2.5 bg-gradient-to-r from-cyan-100 to-teal-100 hover:from-cyan-200 hover:to-teal-200 text-teal-700 rounded-lg font-bold text-sm transition-all duration-200 transform hover:scale-105">
-                          📝 View Details
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                      {/* Card Actions */}
+                      <div className="space-y-2.5 pt-3 border-t border-edge">
+                        {report.status === 'pending' && (
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              onClick={() => openReviewModal(report, 'verify')}
+                              className="flex-1"
+                            >
+                              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                              <span>Verify</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              onClick={() => openReviewModal(report, 'reject')}
+                              className="flex-1"
+                            >
+                              <XCircle className="w-4 h-4" aria-hidden="true" />
+                              <span>Reject</span>
+                            </Button>
+                          </div>
+                        )}
+
+                        {report.status === 'verified' && (
+                          <div className="space-y-2">
+                            <FormField label="Assign sanitation worker">
+                              <Select
+                                value={selectedWorkerByReport[report.id] || ''}
+                                onChange={(e) =>
+                                  setSelectedWorkerByReport((prev) => ({
+                                    ...prev,
+                                    [report.id]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <option value="">Select worker...</option>
+                                {workers.map((worker) => (
+                                  <option key={worker.id} value={worker.id}>
+                                    {worker.full_name || worker.email}
+                                  </option>
+                                ))}
+                              </Select>
+                            </FormField>
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              loading={isBusy}
+                              onClick={() => handleAssignWorker(report.id)}
+                              className="w-full"
+                            >
+                              {!isBusy && <UserCheck className="w-4 h-4" aria-hidden="true" />}
+                              <span>{isBusy ? 'Assigning...' : 'Assign worker'}</span>
+                            </Button>
+                          </div>
+                        )}
+
+                        {report.status === 'in_progress' &&
+                          report.latest_work_order?.completion_image_url && (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              onClick={() => {
+                                setResolveComments('');
+                                setResolveModalReport(report);
+                              }}
+                              className="w-full"
+                            >
+                              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                              <span>Compare &amp; resolve</span>
+                            </Button>
+                          )}
+
+                        {report.status === 'in_progress' &&
+                          !report.latest_work_order?.completion_image_url && (
+                            <p className="rounded-xl border border-edge bg-subtle px-3 py-2 text-xs font-medium text-muted text-center">
+                              Waiting for worker after-cleaning photo
+                            </p>
+                          )}
+
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedReport(report);
+                            setShowDetailsModal(true);
+                          }}
+                          className="w-full"
+                        >
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                          <span>View details</span>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
           )}
         </div>
-      </div>
+      )}
 
-      {/* Verification Modal */}
-      {showVerificationModal && selectedReport && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border-2 border-slate-100 overflow-hidden">
-            <div className="bg-gradient-to-r from-teal-500 to-cyan-600 p-6 text-white">
-              <h2 className="text-3xl font-bold">🔐 Verify Report</h2>
-              <p className="text-teal-100 mt-1">Review and approve this waste report</p>
+      {/* Verify / Reject Modal */}
+      <Modal
+        open={reviewModal.open && Boolean(reviewModal.report)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setReviewModal({ open: false, report: null, mode: 'verify' });
+            setReviewComments('');
+          }
+        }}
+        title={reviewModal.mode === 'reject' ? 'Reject Report' : 'Verify Report'}
+        description={
+          reviewModal.report
+            ? `Report #${formatReportRef(reviewModal.report.id)} — ${
+                reviewModal.mode === 'reject'
+                  ? 'Provide a reason for rejecting this complaint.'
+                  : 'Review details and confirm verification.'
+              }`
+            : undefined
+        }
+      >
+        {reviewModal.report && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-edge bg-paper/70 p-4 space-y-2">
+              <p className="text-sm font-semibold text-ink">{reviewModal.report.description}</p>
+              <InfoRow
+                icon={MapPin}
+                value={reviewModal.report.location_name || reviewModal.report.address || 'N/A'}
+              />
             </div>
-            
-            <div className="p-7 space-y-5">
-              {/* Report Preview */}
-              <div className="p-5 bg-gradient-to-br from-slate-50 to-blue-50 rounded-2xl border-2 border-slate-200 space-y-3">
-                <p className="font-bold text-slate-900 text-lg leading-relaxed">{selectedReport.description}</p>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center gap-2 text-slate-700">
-                    <span>📍</span>
-                    <p className="font-medium">{selectedReport.location_name || selectedReport.address}</p>
-                  </div>
-                  <div className="flex items-center gap-2 text-slate-700">
-                    <span>📅</span>
-                    <p className="font-medium">{formatDate(selectedReport.created_at)}</p>
-                  </div>
-                </div>
-              </div>
 
-              {/* Notes Input */}
-              <div>
-                <label className="block text-sm font-bold text-slate-900 mb-3">
-                  📝 Officer Notes
-                </label>
-                <textarea
-                  value={verificationNotes}
-                  onChange={(e) => setVerificationNotes(e.target.value)}
-                  placeholder="Add verification comments or observations..."
-                  className="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200 resize-none text-slate-700 placeholder-slate-400 font-medium"
-                  rows="4"
-                />
-              </div>
+            <FormField label="Officer notes">
+              <Textarea
+                value={reviewComments}
+                onChange={(e) => setReviewComments(e.target.value)}
+                placeholder="Add verification comments or observations..."
+                rows={4}
+                disabled={submittingReview}
+              />
+            </FormField>
 
-              {/* Buttons */}
-              <div className="flex gap-3 pt-2">
-                <button
-                  onClick={() => {
-                    setShowVerificationModal(false);
-                    setVerificationNotes('');
-                  }}
-                  className="flex-1 px-4 py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl font-bold transition-all duration-200 transform hover:scale-105"
-                  disabled={verifying}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => handleVerifyReport(selectedReport.id, false)}
-                  className="flex-1 px-4 py-3 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white rounded-xl font-bold transition-all duration-200 transform hover:scale-105 shadow-lg disabled:opacity-50"
-                  disabled={verifying}
-                >
-                  {verifying ? '⏳ Rejecting...' : '✗ Reject'}
-                </button>
-                <button
-                  onClick={() => handleVerifyReport(selectedReport.id, true)}
-                  className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white rounded-xl font-bold transition-all duration-200 transform hover:scale-105 shadow-lg disabled:opacity-50"
-                  disabled={verifying}
-                >
-                  {verifying ? '⏳ Approving...' : '✓ Approve'}
-                </button>
-              </div>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submittingReview}
+                onClick={() => {
+                  setReviewModal({ open: false, report: null, mode: 'verify' });
+                  setReviewComments('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={submittingReview && reviewModal.mode === 'reject'}
+                disabled={submittingReview}
+                onClick={() => handleReviewSubmit(false)}
+              >
+                <XCircle className="w-4 h-4" aria-hidden="true" />
+                <span>Reject</span>
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={submittingReview && reviewModal.mode === 'verify'}
+                disabled={submittingReview}
+                onClick={() => handleReviewSubmit(true)}
+              >
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <span>Approve</span>
+              </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Compare & Resolve Modal */}
+      <Modal
+        open={Boolean(resolveModalReport)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setResolveModalReport(null);
+            setResolveComments('');
+          }
+        }}
+        title="Compare & Resolve Cleanup"
+        description={
+          resolveModalReport
+            ? `Review before and after photos for Report #${formatReportRef(resolveModalReport.id)}.`
+            : undefined
+        }
+        size="lg"
+      >
+        {resolveModalReport && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted">Before (Citizen report)</p>
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-edge bg-subtle">
+                  <img
+                    src={
+                      resolveModalReport.image_url ||
+                      resolveModalReport.photo_url ||
+                      '/placeholder-image.svg'
+                    }
+                    alt="Before cleanup"
+                    onError={(e) => {
+                      e.currentTarget.src = '/placeholder-image.svg';
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-[#1F633B]">After (Worker proof)</p>
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#BBE0C9] bg-subtle">
+                  <img
+                    src={
+                      resolveModalReport.latest_work_order?.completion_image_url ||
+                      '/placeholder-after.svg'
+                    }
+                    alt="After cleanup"
+                    onError={(e) => {
+                      e.currentTarget.src = '/placeholder-after.svg';
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {resolveModalReport.latest_work_order?.completion_notes && (
+              <div className="rounded-xl border border-edge bg-paper/70 p-4 space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Worker completion notes
+                </p>
+                <p className="text-sm text-ink">
+                  {resolveModalReport.latest_work_order.completion_notes}
+                </p>
+              </div>
+            )}
+
+            <FormField label="Resolution comment">
+              <Textarea
+                value={resolveComments}
+                onChange={(e) => setResolveComments(e.target.value)}
+                placeholder="Optional officer remarks before closing this report..."
+                rows={3}
+                disabled={submittingResolve}
+              />
+            </FormField>
+
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submittingResolve}
+                onClick={() => {
+                  setResolveModalReport(null);
+                  setResolveComments('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={submittingResolve}
+                onClick={handleConfirmResolve}
+              >
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <span>{submittingResolve ? 'Resolving...' : 'Confirm & Resolve'}</span>
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Shared ReportDetailsModal */}
+      <ReportDetailsModal
+        open={showDetailsModal}
+        onOpenChange={(nextOpen) => {
+          setShowDetailsModal(nextOpen);
+          if (!nextOpen) setSelectedReport(null);
+        }}
+        report={selectedReport}
+        footer={
+          selectedReport ? (
+            <div className="flex flex-wrap justify-end gap-2.5">
+              {selectedReport.status === 'pending' && (
+                <>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setShowDetailsModal(false);
+                      openReviewModal(selectedReport, 'reject');
+                    }}
+                  >
+                    <XCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Reject</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setShowDetailsModal(false);
+                      openReviewModal(selectedReport, 'verify');
+                    }}
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Verify</span>
+                  </Button>
+                </>
+              )}
+              {selectedReport.status === 'in_progress' &&
+                selectedReport.latest_work_order?.completion_image_url && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setShowDetailsModal(false);
+                      setResolveComments('');
+                      setResolveModalReport(selectedReport);
+                    }}
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Compare &amp; resolve</span>
+                  </Button>
+                )}
+            </div>
+          ) : null
+        }
+      />
     </AppShell>
   );
 }
